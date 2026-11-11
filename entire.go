@@ -175,7 +175,7 @@ func buildSessionTree(home, pwd string, days int, now int64, forceLocal, cloud b
 	if forceLocal {
 		ensureCurrentDirFolder(&local, pwd, now)
 		amp, _ := buildAmpTree(home, pwd, days, now, true)
-		return mergeAgentTrees(local, amp)
+		return mergeAgentTrees(mergeAgentTrees(local, amp), buildCodexTree(home, pwd, days, now, true))
 	}
 	var sessions []entireSession
 	if cloud {
@@ -187,7 +187,7 @@ func buildSessionTree(home, pwd string, days int, now int64, forceLocal, cloud b
 	// (via each cwd's git remote), so the default is repo-grouped and fast.
 	tree := mergeEntire(local, sessions, home, days, now)
 	amp, _ := buildAmpTree(home, pwd, days, now, false)
-	return mergeAgentTrees(tree, amp)
+	return mergeAgentTrees(mergeAgentTrees(tree, amp), buildCodexTree(home, pwd, days, now, false))
 }
 
 // ensureCurrentDirFolder guarantees the folder-grouped local tree contains the

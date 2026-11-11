@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -144,6 +145,62 @@ func TestNewCodexRollout(t *testing.T) {
 	want := write("rollout-d.jsonl", `{"type":"session_meta","payload":{"cwd":"/proj/","thread_source":"user"}}`)
 	if got := newCodexRollout(newCodexScanner(home), before, "/proj"); got != want {
 		t.Fatalf("got %q want %q", got, want)
+	}
+}
+
+func TestBuildCodexTree(t *testing.T) {
+	home := t.TempDir()
+	proj := t.TempDir()
+	dir := filepath.Join(home, ".codex", "sessions", "2026", "11", "11")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const named = "01a1c8c9-4afe-77b2-a758-5cf9f4aebcf6"
+	const plain = "01a1c8c9-0000-77b2-a758-000000000001"
+	const sub = "01a1c8c9-0000-77b2-a758-000000000002"
+	const review = "01a1c8c9-0000-77b2-a758-000000000003"
+	user := func(text string) string {
+		return `{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"` + text + `"}]}}`
+	}
+	write := func(id, threadSource string, lines ...string) {
+		meta := `{"type":"session_meta","payload":{"id":"` + id + `","cwd":"` + proj + `","thread_source":"` + threadSource + `"}}`
+		body := meta + "\n" + strings.Join(lines, "\n") + "\n"
+		if err := os.WriteFile(filepath.Join(dir, "rollout-2026-11-11T10-00-00-"+id+".jsonl"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(named, "user", user("<environment_context>x</environment_context>"), user("build the WoW helper"))
+	write(plain, "user", user("fix the flaky test"), `{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Found the Race"}]}}`)
+	write(sub, "subagent", user("review this"))
+	write(review, "user", user(`<user_action>\n<action>review</action>\n</user_action>`))
+	index := `{"id":"` + named + `","thread_name":"old name"}` + "\n" + `{"id":"` + named + `","thread_name":"WoW helper MCP"}` + "\n"
+	if err := os.WriteFile(filepath.Join(home, ".codex", "session_index.jsonl"), []byte(index), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	tree := buildCodexTree(home, proj, 7, time.Now().Unix(), true)
+	if len(tree.Folders) != 1 {
+		t.Fatalf("folders = %+v", tree.Folders)
+	}
+	f := tree.Folders[0]
+	if f.Dir != proj || !f.Expanded {
+		t.Errorf("folder dir=%q expanded=%v", f.Dir, f.Expanded)
+	}
+	got := map[string]treeSession{}
+	for _, s := range f.Sessions {
+		got[s.ID] = s
+	}
+	if s := got[review]; s.Snippet != "user action: review" {
+		t.Errorf("review-only row snippet = %q", s.Snippet)
+	}
+	if len(got) != 3 {
+		t.Fatalf("want 3 sessions (subagent dropped), got %+v", f.Sessions)
+	}
+	if s := got[named]; s.Agent != AgentCodex || s.Snippet != "WoW helper MCP" {
+		t.Errorf("named row = %+v, want the last thread_name", s)
+	}
+	if s := got[plain]; s.Snippet != "fix the flaky test" || !strings.Contains(s.Content, "found the race") {
+		t.Errorf("plain row snippet=%q content=%q", s.Snippet, s.Content)
 	}
 }
 
