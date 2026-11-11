@@ -33,6 +33,10 @@ func TestInstallerRegistersTrailsWithoutMonitoring(t *testing.T) {
 		t.Fatal(err)
 	}
 	write("docs/skills/thread-title/SKILL.md", "title body\n")
+	if err := os.MkdirAll(filepath.Join(home, "docs/skills/thread-link"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	write("docs/skills/thread-link/SKILL.md", "link body\n")
 	write("docs/skills/handover-command.md", "command body\n")
 	write("docs/skills/amp-handover-skill.md", "amp handover body\n")
 	write("docs/handover-sessions-skill.md", "---\nname: handover-sessions\n---\nbatch body\n")
@@ -68,6 +72,14 @@ func TestInstallerRegistersTrailsWithoutMonitoring(t *testing.T) {
 	}
 	if target, err := os.Readlink(filepath.Join(home, ".claude/skills/threads-bootstrap")); err != nil || target != filepath.Join(home, ".agents/skills/threads-bootstrap") {
 		t.Fatalf("bootstrap skill link: %q %v", target, err)
+	}
+	for _, p := range []string{".agents/skills/thread-link/SKILL.md", ".config/amp/skills/thread-link/SKILL.md"} {
+		if b, err := os.ReadFile(filepath.Join(home, p)); err != nil || string(b) != "link body\n" {
+			t.Fatalf("thread-link skill not installed at %s: %q %v", p, b, err)
+		}
+	}
+	if target, err := os.Readlink(filepath.Join(home, ".claude/skills/thread-link")); err != nil || target != filepath.Join(home, ".agents/skills/thread-link") {
+		t.Fatalf("thread-link skill link: %q %v", target, err)
 	}
 	if b, err := os.ReadFile(filepath.Join(home, ".agents/skills/thread-title/SKILL.md")); err != nil || string(b) != "title body\n" {
 		t.Fatalf("thread-title skill not installed: %q %v", b, err)
@@ -113,6 +125,7 @@ func TestInstallerSkipsSymlinkedHandoverTargets(t *testing.T) {
 	write("docs/skills/thread-handover/SKILL.md", "skill\n")
 	write("docs/skills/threads-bootstrap/SKILL.md", "bootstrap\n")
 	write("docs/skills/thread-title/SKILL.md", "title\n")
+	write("docs/skills/thread-link/SKILL.md", "link\n")
 	write("docs/skills/handover-command.md", "new command\n")
 	write("docs/skills/amp-handover-skill.md", "new amp\n")
 	write("docs/handover-sessions-skill.md", "---\nnew batch\n")
