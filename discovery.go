@@ -186,13 +186,19 @@ func agyConversationID(root, cwd string) string {
 // version re-walked the rollouts per live cwd and again in the fallback; here a
 // single memoized scan serves discovery and the picker.
 type codexScanner struct {
-	home     string
-	rollouts []string // newest-first, all
-	cwdCache map[string]string
+	home      string
+	rollouts  []string // newest-first, all
+	metaCache map[string]codexMeta
+}
+
+// codexMeta is what discovery needs from a rollout's session_meta line.
+type codexMeta struct {
+	cwd      string
+	subagent bool // a thread Codex spawned (a review, a spawn_agent child), not the human's
 }
 
 func newCodexScanner(home string) *codexScanner {
-	return &codexScanner{home: home, cwdCache: map[string]string{}}
+	return &codexScanner{home: home, metaCache: map[string]codexMeta{}}
 }
 
 func (s *codexScanner) list() []string {
@@ -205,19 +211,21 @@ func (s *codexScanner) list() []string {
 	return s.rollouts
 }
 
-func (s *codexScanner) cwdOf(path string) string {
-	if c, ok := s.cwdCache[path]; ok {
-		return c
+func (s *codexScanner) meta(path string) codexMeta {
+	if m, ok := s.metaCache[path]; ok {
+		return m
 	}
 	var ev codexEvent
 	_ = json.Unmarshal(firstLine(path), &ev)
-	c := ""
+	var m codexMeta
 	if ev.Payload != nil {
-		c = ev.Payload.Cwd
+		m = codexMeta{cwd: ev.Payload.Cwd, subagent: ev.Payload.ThreadSource == "subagent"}
 	}
-	s.cwdCache[path] = c
-	return c
+	s.metaCache[path] = m
+	return m
 }
+
+func (s *codexScanner) cwdOf(path string) string { return s.meta(path).cwd }
 
 // sessionsForCwd returns up to n newest rollouts whose cwd matches, scanning at
 // most codexScanCap files.
@@ -227,7 +235,7 @@ func (s *codexScanner) sessionsForCwd(cwd string, n int) []string {
 		if i >= codexScanCap {
 			break
 		}
-		if s.cwdOf(f) == cwd {
+		if m := s.meta(f); m.cwd == cwd && !m.subagent {
 			out = append(out, f)
 			if len(out) >= n {
 				break
@@ -243,8 +251,13 @@ func (s *codexScanner) findForCwd(cwd string) string {
 	if m := s.sessionsForCwd(cwd, 1); len(m) > 0 {
 		return m[0]
 	}
-	if list := s.list(); len(list) > 0 {
-		return list[0]
+	for i, f := range s.list() {
+		if i >= codexScanCap {
+			break
+		}
+		if !s.meta(f).subagent {
+			return f
+		}
 	}
 	return ""
 }
