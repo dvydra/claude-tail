@@ -78,7 +78,7 @@ func cwShort(cwd string) string {
 // or no Claude/Amp agent in scope, so the caller falls back to auto-discovery. A
 // workspace selection launches the iTerm layout and exits; quitting exits.
 func runPicker(agents []Agent, home, pwd string, days int, local, cloud bool, theme Theme, claudeBin string) (string, Agent, bool) {
-	if !ttyUsable() || (!slices.Contains(agents, AgentClaude) && !slices.Contains(agents, AgentAmp)) {
+	if !ttyUsable() || (!slices.Contains(agents, AgentClaude) && !slices.Contains(agents, AgentAmp) && !slices.Contains(agents, AgentCodex)) {
 		return "", "", false
 	}
 	tree := buildSessionTree(home, pwd, days, time.Now().Unix(), local, cloud)
@@ -167,6 +167,16 @@ func resolveTreeChoice(home, claudeBin string, c treeChoice) (string, bool) {
 				os.Exit(0)
 			}
 			return c.ID, true
+		}
+		if c.Agent == AgentCodex {
+			if c.Result == treeWorkspace && c.Cwd != "" && isDir(c.Cwd) && itermAvailable() && itermSinglePane() {
+				if err := launchCodexWorkspace(c.Cwd, c.ID, c.Path); err != nil {
+					fmt.Fprintln(os.Stderr, "entire-tail: "+err.Error())
+					return c.Path, true
+				}
+				os.Exit(0)
+			}
+			return c.Path, true
 		}
 		if c.Path == "" {
 			if tmp, ok := reconstructTranscript(home, c.ID, c.Repo); ok {

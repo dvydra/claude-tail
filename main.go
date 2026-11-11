@@ -335,7 +335,7 @@ func run(cfg Config) {
 		if derr != nil {
 			die(derr.Error())
 		}
-		path, ag, ok := runPicker([]Agent{AgentClaude, AgentAmp}, home, pwd, days, cfg.Local, cfg.Cloud, theme, claudeBin)
+		path, ag, ok := runPicker([]Agent{AgentClaude, AgentAmp, AgentCodex}, home, pwd, days, cfg.Local, cfg.Cloud, theme, claudeBin)
 		if !ok {
 			os.Exit(0) // no tty / no Claude tree in scope — nothing to go back to
 		}
@@ -427,7 +427,7 @@ func tailSession(cfg Config, agent Agent, session, home, pwd string, scanner *co
 	sendPaneCh := make(chan string)      // Ctrl-T: the agent pane for send mode, "" for none
 	echoCh := make(chan []byte, 64)      // send mode: the keys typed, for the compose line
 	winchCh := installWinch()            // terminal resized → re-wrap once it settles
-	treeEnabled := agent == AgentClaude || agent == AgentAmp
+	treeEnabled := agent == AgentClaude || agent == AgentAmp || agent == AgentCodex
 
 	kbTTY, ttySaved, haveTTY := openControlTTY()
 	restoreTerm := func() {}

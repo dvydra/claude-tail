@@ -338,13 +338,33 @@ func launchNewCodexWorkspace(cwd string) error {
 	if err != nil {
 		return errors.New("codex is not installed or not on PATH")
 	}
-	return startWorkspace(codexWorkspaceScript(cwd, selfPath(), bin, itermSinglePane()))
+	return startWorkspace(codexWorkspaceScript(cwd, "", "", selfPath(), bin, itermSinglePane()))
 }
 
-func codexWorkspaceScript(cwd, self, bin string, inPlace bool) workspaceLaunch {
+// launchCodexWorkspace is the tree's ⏎ on a Codex row: `codex resume <id>`
+// beside a tail of its rollout. Resume appends to the same rollout file, so
+// the tail follows the path it was given.
+func launchCodexWorkspace(cwd, id, rollout string) error {
+	bin, err := exec.LookPath("codex")
+	if err != nil {
+		return errors.New("codex is not installed or not on PATH")
+	}
+	return startWorkspace(codexWorkspaceScript(cwd, id, rollout, selfPath(), bin, true))
+}
+
+// codexWorkspaceScript lays out pane A (codex) and pane B (its tail). With an
+// id it resumes that session and tails its rollout; without one it starts a
+// fresh session and the tail waits for the new rollout.
+func codexWorkspaceScript(cwd, id, rollout, self, bin string, inPlace bool) workspaceLaunch {
 	cd := "cd " + shQuote(cwd)
 	a := cd + " && " + shQuote(bin)
-	b := cd + " && " + shQuote(self) + " --agent codex --wait-new"
+	b := cd + " && " + shQuote(self) + " --agent codex"
+	if id != "" {
+		a += " resume " + shQuote(id)
+		b += " --no-pick " + shQuote(rollout)
+	} else {
+		b += " --wait-new"
+	}
 	return workspaceLaunch{Script: splitScript(a, b, cd, inPlace), Agent: a, Tail: b, Shell: cd, InPlace: inPlace}
 }
 

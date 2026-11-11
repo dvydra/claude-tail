@@ -131,12 +131,19 @@ func TestAmpWorkspaceScripts(t *testing.T) {
 
 func TestCodexWorkspaceScript(t *testing.T) {
 	t.Setenv("SHELL", "/bin/zsh")
-	w := codexWorkspaceScript("/work/proj", "/usr/local/bin/entire-tail", "/usr/local/bin/codex", true)
+	w := codexWorkspaceScript("/work/proj", "", "", "/usr/local/bin/entire-tail", "/usr/local/bin/codex", true)
 	if w.Agent != "cd '/work/proj' && '/usr/local/bin/codex'" {
 		t.Fatalf("agent = %q", w.Agent)
 	}
 	if w.Tail != "cd '/work/proj' && '/usr/local/bin/entire-tail' --agent codex --wait-new" {
 		t.Fatalf("tail = %q", w.Tail)
+	}
+	r := codexWorkspaceScript("/work/proj", "01a1-id", "/h/.codex/sessions/r.jsonl", "/usr/local/bin/entire-tail", "/usr/local/bin/codex", true)
+	if r.Agent != "cd '/work/proj' && '/usr/local/bin/codex' resume '01a1-id'" {
+		t.Fatalf("resume agent = %q", r.Agent)
+	}
+	if r.Tail != "cd '/work/proj' && '/usr/local/bin/entire-tail' --agent codex --no-pick '/h/.codex/sessions/r.jsonl'" {
+		t.Fatalf("resume tail = %q", r.Tail)
 	}
 }
 

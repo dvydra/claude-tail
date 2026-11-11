@@ -1017,6 +1017,8 @@ func agentMark(agent Agent) string {
 		return "C "
 	case AgentAmp:
 		return "A "
+	case AgentCodex:
+		return "X "
 	default:
 		return "  "
 	}
