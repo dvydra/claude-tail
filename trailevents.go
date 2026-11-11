@@ -56,7 +56,7 @@ func trailPlural(n int, word string) string {
 func trailMergeSummary(s changeState) (string, trailSev) {
 	switch {
 	case s.Status == "merged":
-		return "Merged", trailSevNeutral
+		return "Merged", trailSevMerged
 	case s.Status == "closed":
 		return "Closed", trailSevNeutral
 	case s.Mergeable:
@@ -221,8 +221,13 @@ func trailEvents(prev *changeState, cur changeState) []trailEvent {
 	if !prev.Mergeable && cur.Mergeable && cur.Status == "open" {
 		add("ready to merge", trailSevGood)
 	}
-	if prev.Status != cur.Status && (cur.Status == "merged" || cur.Status == "closed") {
-		add(cur.Status, trailSevNeutral)
+	if prev.Status != cur.Status {
+		switch cur.Status {
+		case "merged":
+			add("merged", trailSevMerged)
+		case "closed":
+			add("closed", trailSevNeutral)
+		}
 	}
 	return evs
 }
@@ -267,6 +272,7 @@ var trailBandBG = map[trailSev]string{
 	trailSevWarn:    "48;2;150;100;0",
 	trailSevGood:    "48;2;30;110;50",
 	trailSevNeutral: "48;2;60;60;60",
+	trailSevMerged:  "48;2;110;60;180",
 }
 
 // trailBand paints the line on a full-width background whose colour is its

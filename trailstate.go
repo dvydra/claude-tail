@@ -22,12 +22,15 @@ import (
 
 type trailSev int
 
-// Ordered so the worst of several is their max.
+// Ordered so the worst of several is their max. Merged sits above Bad on
+// purpose: once a change has merged that is the news, whatever else the same
+// fetch noticed, so the line is purple rather than red.
 const (
 	trailSevNeutral trailSev = iota
 	trailSevGood
 	trailSevWarn
 	trailSevBad
+	trailSevMerged
 )
 
 type trailGate struct {

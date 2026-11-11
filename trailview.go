@@ -16,9 +16,10 @@ import (
 // thin tty driver, like the settings panel.
 
 const (
-	trailGoodANSI = "\x1b[38;2;154;230;0m"
-	trailWarnANSI = "\x1b[38;2;255;185;0m"
-	trailBadANSI  = "\x1b[38;2;251;44;54m"
+	trailGoodANSI   = "\x1b[38;2;154;230;0m"
+	trailWarnANSI   = "\x1b[38;2;255;185;0m"
+	trailBadANSI    = "\x1b[38;2;251;44;54m"
+	trailMergedANSI = "\x1b[38;2;192;132;252m"
 )
 
 func trailSevANSI(s trailSev, theme Theme) string {
@@ -29,6 +30,8 @@ func trailSevANSI(s trailSev, theme Theme) string {
 		return trailWarnANSI
 	case trailSevBad:
 		return trailBadANSI
+	case trailSevMerged:
+		return trailMergedANSI
 	}
 	return theme.DimANSI
 }

@@ -72,7 +72,7 @@ func TestTrailEvents(t *testing.T) {
 		{"needs review", func(s changeState) changeState { return withGate(s, "approvals", "") }, func(s changeState) changeState { return withGate(s, "approvals", "failed") }, []trailEvent{{"needs review", trailSevWarn}}},
 		{"approved", func(s changeState) changeState { return withGate(s, "approvals", "failed") }, nil, []trailEvent{{"approved", trailSevGood}}},
 		{"ready", nil, func(s changeState) changeState { s.Mergeable = true; return s }, []trailEvent{{"ready to merge", trailSevGood}}},
-		{"merged", nil, func(s changeState) changeState { s.Status = "merged"; return s }, []trailEvent{{"merged", trailSevNeutral}}},
+		{"merged", nil, func(s changeState) changeState { s.Status = "merged"; return s }, []trailEvent{{"merged", trailSevMerged}}},
 		{"closed", nil, func(s changeState) changeState { s.Status = "closed"; return s }, []trailEvent{{"closed", trailSevNeutral}}},
 		{"no change", nil, func(s changeState) changeState { s.FetchedAt = s.FetchedAt.Add(99); return s }, nil},
 	}
