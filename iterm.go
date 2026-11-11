@@ -330,6 +330,24 @@ func launchNewAmpWorkspace(cwd string) error {
 	return startWorkspace(ampWorkspaceScript(cwd, "", selfPath(), bin, itermSinglePane()))
 }
 
+// launchNewCodexWorkspace is the tree's `x`: a fresh Codex beside a tail.
+// Codex takes no session id on the command line, so the tail can't pin one; it
+// waits for the first new rollout in cwd instead (waitForNewCodexRollout).
+func launchNewCodexWorkspace(cwd string) error {
+	bin, err := exec.LookPath("codex")
+	if err != nil {
+		return errors.New("codex is not installed or not on PATH")
+	}
+	return startWorkspace(codexWorkspaceScript(cwd, selfPath(), bin, itermSinglePane()))
+}
+
+func codexWorkspaceScript(cwd, self, bin string, inPlace bool) workspaceLaunch {
+	cd := "cd " + shQuote(cwd)
+	a := cd + " && " + shQuote(bin)
+	b := cd + " && " + shQuote(self) + " --agent codex --wait-new"
+	return workspaceLaunch{Script: splitScript(a, b, cd, inPlace), Agent: a, Tail: b, Shell: cd, InPlace: inPlace}
+}
+
 func ampWorkspaceScript(cwd, threadID, self, bin string, inPlace bool) workspaceLaunch {
 	cd := "cd " + shQuote(cwd)
 	a := cd + " && " + shQuote(bin)

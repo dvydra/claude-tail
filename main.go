@@ -156,9 +156,12 @@ func run(cfg Config) {
 		// The `n` workspace launches this alongside a fresh `claude`: block until a
 		// session that didn't exist at launch appears in $PWD, then tail exactly it
 		// (no racing the newest-file heuristic).
-		if agentStr == "amp" {
+		switch agentStr {
+		case "amp":
 			session = waitForNewAmpThread(home, pwd)
-		} else {
+		case "codex":
+			session = waitForNewCodexRollout(home, pwd)
+		default:
 			session = waitForNewSession(home, pwd)
 			if agentStr == "auto" {
 				agentStr = string(AgentClaude)
@@ -1238,6 +1241,39 @@ func waitForNewSession(home, pwd string) string {
 	}
 }
 
+// waitForNewCodexRollout blocks until a rollout that didn't exist at launch is
+// written for pwd. Codex writes it when the first message is sent, and the
+// scanner already skips the rollouts Codex spawns for its own subagents.
+func waitForNewCodexRollout(home, pwd string) string {
+	before := map[string]bool{}
+	for _, f := range newCodexScanner(home).list() {
+		before[f] = true
+	}
+	fmt.Fprintf(os.Stderr, "entire-tail: waiting for a new Codex session in %s … (Ctrl-C to cancel)\n", pwd)
+	for {
+		if f := newCodexRollout(newCodexScanner(home), before, pwd); f != "" {
+			return f
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+// newCodexRollout returns the newest rollout for pwd that isn't in before.
+func newCodexRollout(s *codexScanner, before map[string]bool, pwd string) string {
+	for i, f := range s.list() {
+		if i >= codexScanCap {
+			break
+		}
+		if before[f] {
+			continue
+		}
+		if m := s.meta(f); !m.subagent && filepath.Clean(m.cwd) == filepath.Clean(pwd) {
+			return f
+		}
+	}
+	return ""
+}
+
 func waitForNewAmpThread(home, pwd string) string {
 	before := map[string]bool{}
 	if threads, err := ampList(home, false); err == nil {
@@ -1704,7 +1740,7 @@ OPTIONS:
       --local               Build the tree from ~/.claude and cached Amp data,
                             grouped by folder — no git remote lookups or network.
                             The fastest / fully-offline view.
-      --wait-new            Block until a NEW Claude session or Amp thread for
+      --wait-new            Block until a NEW Claude session, Amp thread or Codex rollout for
                             $PWD appears, then follow exactly it.
       --follow-session ID   Follow exactly a Claude UUID (including lineage) or
                             Amp T- thread id (through refreshed export snapshots).

@@ -116,6 +116,37 @@ func TestNormalizeCodexMultiAgent(t *testing.T) {
 	}
 }
 
+// The `x` workspace's tail waits for a rollout that wasn't there at launch, in
+// its own folder, and never latches onto a subagent's.
+func TestNewCodexRollout(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, ".codex", "sessions", "2026", "11", "11")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, meta string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(meta+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	old := write("rollout-a.jsonl", `{"type":"session_meta","payload":{"cwd":"/proj","thread_source":"user"}}`)
+	before := map[string]bool{old: true}
+	if got := newCodexRollout(newCodexScanner(home), before, "/proj"); got != "" {
+		t.Fatalf("nothing new yet, got %q", got)
+	}
+	write("rollout-b.jsonl", `{"type":"session_meta","payload":{"cwd":"/elsewhere","thread_source":"user"}}`)
+	write("rollout-c.jsonl", `{"type":"session_meta","payload":{"cwd":"/proj","thread_source":"subagent"}}`)
+	if got := newCodexRollout(newCodexScanner(home), before, "/proj"); got != "" {
+		t.Fatalf("other folder and subagent must not match, got %q", got)
+	}
+	want := write("rollout-d.jsonl", `{"type":"session_meta","payload":{"cwd":"/proj/","thread_source":"user"}}`)
+	if got := newCodexRollout(newCodexScanner(home), before, "/proj"); got != want {
+		t.Fatalf("got %q want %q", got, want)
+	}
+}
+
 // A review subagent writes its own rollout in the same cwd and is usually the
 // newest file there. Tailing "codex in this folder" means the human's thread.
 func TestCodexScannerSkipsSubagentRollouts(t *testing.T) {
