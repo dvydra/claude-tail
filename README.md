@@ -561,7 +561,7 @@ Can't remember which session that was? Just run `entire tail` — with no sessio
 to tail, it opens an interactive tree of your sessions, grouped by **repo**:
 
 ```
-  AGENT SESSIONS   ↑↓ move · → expand · ⏎ workspace↗ · i info · t tail · c Claude↗ · a Amp↗ · @ personal↗ · / filter · q
+  AGENT SESSIONS   ↑↓ move · → expand · ⏎ workspace↗ · i info · t tail · c Claude↗ · a Amp↗ · x Codex↗ · @ personal↗ · / filter · q
 
 ▾ entirehq/infra  (4)  20h ago
     ○ C   8babea4d  20h ago  Monitor Kubernetes Node Disk Usage

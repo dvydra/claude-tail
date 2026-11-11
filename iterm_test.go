@@ -129,6 +129,17 @@ func TestAmpWorkspaceScripts(t *testing.T) {
 	}
 }
 
+func TestCodexWorkspaceScript(t *testing.T) {
+	t.Setenv("SHELL", "/bin/zsh")
+	w := codexWorkspaceScript("/work/proj", "/usr/local/bin/entire-tail", "/usr/local/bin/codex", true)
+	if w.Agent != "cd '/work/proj' && '/usr/local/bin/codex'" {
+		t.Fatalf("agent = %q", w.Agent)
+	}
+	if w.Tail != "cd '/work/proj' && '/usr/local/bin/entire-tail' --agent codex --wait-new" {
+		t.Fatalf("tail = %q", w.Tail)
+	}
+}
+
 // No pane is typed into: `write text` put every command on screen and queued
 // A's in the tty's input buffer, behind which anything typed before the agent
 // took over would land. A's command must not be in the script when A is this

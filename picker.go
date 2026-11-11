@@ -143,6 +143,12 @@ func resolveTreeChoice(home, claudeBin string, c treeChoice) (string, bool) {
 				}
 				os.Exit(0)
 			}
+			if c.Agent == AgentCodex {
+				if err := launchNewCodexWorkspace(c.Cwd); err != nil {
+					fmt.Fprintln(os.Stderr, "entire-tail: "+err.Error())
+				}
+				os.Exit(0)
+			}
 			prof := profileByName(home, c.Account)
 			warnMissingToken(prof)
 			if err := launchNewWorkspace(c.Cwd, claudeBin, prof); err != nil {

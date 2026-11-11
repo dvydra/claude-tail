@@ -24,7 +24,7 @@ type Config struct {
 	Local            bool   // --local: local Claude plus cached Amp, folder-grouped (no network)
 	Cloud            bool   // --cloud: refresh entire's cloud metadata (slow) then enrich
 	Search           string // --search: content-search sessions, ranked by relevance
-	WaitNew          bool   // --wait-new: block until a new Claude session or Amp thread appears in $PWD
+	WaitNew          bool   // --wait-new: block until a new Claude session, Amp thread or Codex rollout appears in $PWD
 	FollowSession    string // --follow-session <id>: follow a Claude UUID or Amp T- id
 	MarkContinuation bool   // --mark-continuation: at a Claude lineage flip, write a forward-pointer record into the stopped file
 	NoHookInstall    bool   // --no-hook-install: suppress the first-run pending-hook offer

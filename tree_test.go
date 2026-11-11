@@ -413,6 +413,7 @@ func TestUpdateTreeAgentWorkspaceKeys(t *testing.T) {
 		{'c', AgentClaude},
 		{'n', AgentClaude},
 		{'a', AgentAmp},
+		{'x', AgentCodex},
 	} {
 		got := updateTree(ui, kRune, tt.key)
 		if !got.NewWorkspace || got.NewWorkspaceAgent != tt.want {
