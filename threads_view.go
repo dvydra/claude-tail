@@ -9,7 +9,7 @@ import (
 )
 
 // threadsUI is the triage screen's state. Mode is "list", "park", "close",
-// "openall", "details", "knowledge" or "filter" (typing into Filter).
+// "openall", "sweep", "details", "knowledge" or "filter" (typing into Filter).
 // ParkPick indexes parkKinds while Mode is "park"; Input is the note.
 type threadsUI struct {
 	Threads        []thread
@@ -26,13 +26,13 @@ type threadsUI struct {
 
 // threadsAction is what the driver must do after a key. Kind is "" for none.
 type threadsAction struct {
-	Kind         string // ""|"open"|"reopen"|"openall"|"park"|"unpark"|"close"|"quit"
+	Kind         string // ""|"open"|"reopen"|"openall"|"sweep"|"park"|"unpark"|"close"|"quit"
 	Slug, Reason string
 	ParkKind     string   // park: a parkKinds key
-	Slugs        []string // openall: the open threads in view, in list order
+	Slugs        []string // openall: the open threads in view; sweep: the sweepable parked ones. List order
 }
 
-const threadsFooter = "⏎ open   r reopen   O open all…   p park…   u unpark   x close…   d details   k knowledge   / filter   q quit"
+const threadsFooter = "⏎ open   r reopen   O open all…   P sweep parked…   p park…   u unpark   x close…   d details   k knowledge   / filter   q quit"
 
 func threadSlugOf(t thread) string { return filepath.Base(t.Dir) }
 
@@ -125,6 +125,15 @@ func updateThreads(ui threadsUI, k treeKey, r rune) (threadsUI, threadsAction) {
 		}
 		ui.Mode = "list"
 		return ui, a
+	case "sweep":
+		if k == kRune && r == 'y' {
+			a.Kind = "sweep"
+			for _, t := range sweepableInView(ui) {
+				a.Slugs = append(a.Slugs, threadSlugOf(t))
+			}
+		}
+		ui.Mode = "list"
+		return ui, a
 	case "close":
 		if k == kRune && r == 'y' && cur != nil {
 			a = threadsAction{Kind: "close", Slug: threadSlugOf(*cur)}
@@ -211,6 +220,12 @@ func updateThreads(ui threadsUI, k treeKey, r rune) (threadsUI, threadsAction) {
 				ui.Mode = "openall"
 			} else {
 				ui.Note = "no open threads in view"
+			}
+		case 'P':
+			if len(sweepableInView(ui)) > 0 {
+				ui.Mode = "sweep"
+			} else {
+				ui.Note = "no parked threads to sweep"
 			}
 		case 'u':
 			if cur != nil && cur.Meta.Status == threadParked {
@@ -555,6 +570,8 @@ func footerFor(ui threadsUI) string {
 	case "openall":
 		open, _ := visibleThreads(ui)
 		foot = "open " + plural(len(open), "thread") + " in new tabs here, each a fresh Claude that reassesses first? y to confirm, any other key cancels"
+	case "sweep":
+		foot = "sweep " + plural(len(sweepableInView(ui)), "parked thread") + " in a new tab: one Claude checks each, unparks the ones that need you and marks finished ones pending closure? y to confirm, any other key cancels"
 	case "close":
 		foot = "close this thread? y to confirm, any other key cancels"
 	case "details", "knowledge":

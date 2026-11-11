@@ -212,6 +212,16 @@ Everything downstream is agent-agnostic and consumes only `Record`s.
   `tab.async_set_title`, never the pane. No `ITERM_SESSION_ID` means not in
   iTerm: exit 0, nothing done. The `thread-title` skill (`/thread-title`) runs
   the same subcommand on demand.
+  `P` (`threads_sweep.go`) is the parked-thread sweep: ONE fresh Claude in a
+  new tab (the `O` path, cwd = the vault, default account, registered on no
+  thread) primed with `threadSweepPrompt` over every sweepable parked thread in
+  view (`sweepable`: not `someday`, not `pending_close`; running ones skipped
+  from the live list). The agent, not entire-tail, decides: it unparks a thread
+  whose next action is Daniel's, re-parks a finished one as `pending_close`
+  (never closes), and writes nothing for the rest. It updates thread.md through
+  `begin`/`commit` BEFORE changing status, since commit forces status back. The
+  prompt is one line on purpose: iTerm's `command` splitter is only verified
+  with single-line messages.
 - `discovery.go` — find the session file for `$PWD` per agent
 - `tree.go` — the interactive session **tree** picker (the DEFAULT): Claude and
   Amp sessions grouped by repo/folder, marked `C`/`A`, arrow-key navigable,

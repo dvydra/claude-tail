@@ -290,6 +290,8 @@ func runThreadsTUI(cfg Config) error {
 				ui.Threads = loadThreads(root)
 				ui.Facts = nil
 				loadFacts(ui.Threads)
+			case "sweep":
+				ui.Note = sweepParkedThreads(cfg, home, root, ui, a.Slugs)
 			}
 		}
 	}

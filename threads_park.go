@@ -25,6 +25,9 @@ var parkKinds = []parkKind{
 	{Key: "customer", Label: "waiting on customer", FG: 215, BG: 130},
 	{Key: "someone", Label: "waiting on someone", FG: 186, BG: 58},
 	{Key: "someday", Label: "someday", FG: 248, BG: 240},
+	// The `P` sweep sets this when a thread's work looks finished; closing it
+	// is left to Daniel.
+	{Key: "pending_close", Label: "pending closure", FG: 114, BG: 22},
 }
 
 func parkKindByKey(k string) (parkKind, bool) {

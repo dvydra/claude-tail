@@ -990,6 +990,7 @@ A thread is one piece of work that outlives any single agent session. Each lives
 | `⏎` | open the thread as a fresh Claude session primed to read its files and reassess where it stands, in the 3-pane iTerm workspace (unsplit tab only). It never resumes an old session |
 | `r` | reopen the thread's newest session: Claude resumes it, Amp continues it, in the same 3-pane workspace |
 | `O` | open every open thread in the (filtered) list, each as a fresh Claude session in a new tab of the current window, asked to reassess the thread and report before changing anything. Asks `y` first; skips threads with a session already running |
+| `P` | sweep the parked threads in the (filtered) list: one fresh Claude session in a new tab checks each against what it waits on (trails, Linear, Slack, Plain, git). It unparks a thread when something changed and the next action is yours, marks it **pending closure** when the work looks finished, and leaves the rest alone, then prints a table of verdicts. It only reads from those sources. Skips someday, pending closure, and threads with a session running. Asks `y` first |
 | `p` | park: pick a reason, optionally type a note (see below) |
 | `u` | unpark |
 | `x` | close |
@@ -997,7 +998,7 @@ A thread is one piece of work that outlives any single agent session. Each lives
 | `/` | filter |
 | `q` | quit |
 
-`p` opens a picker with five reasons: **not today** (the default, so `p ⏎` parks it), waiting on review, waiting on customer, waiting on someone, and someday. `↑↓` picks one, and typing adds a note to it. A "not today" park wakes the thread the next working day: it is back on the open list the first time `threads` or `threads list` runs on or after that date. The others stay parked until you unpark them. From the CLI: `entire-tail threads park <slug> --kind not-today|review|customer|someone|someday [note...]`; without `--kind` the reason is free text and required, as before.
+`p` opens a picker with six reasons: **not today** (the default, so `p ⏎` parks it), waiting on review, waiting on customer, waiting on someone, someday, and pending closure (what `P` sets on a thread whose work looks done; close it with `x`). `↑↓` picks one, and typing adds a note to it. A "not today" park wakes the thread the next working day: it is back on the open list the first time `threads` or `threads list` runs on or after that date. The others stay parked until you unpark them. From the CLI: `entire-tail threads park <slug> --kind not-today|review|customer|someone|someday|pending-close [note...]`; without `--kind` the reason is free text and required, as before.
 
 Piped, it prints the list as JSON. The agent-facing subcommands (`new`, `lookup`, `register`, `park`, `begin`, `commit`, and so on) run `entire-tail threads <subcommand>`.
 
