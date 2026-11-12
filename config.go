@@ -37,6 +37,7 @@ type Config struct {
 	NoWrap           bool   // default; --wrap clears it. Don't wrap bodies; let the terminal soft-wrap (clean drag-select copy)
 	TapArgs          []string
 	LinkArgs         []string
+	ServeArgs        []string
 	WTFArgs          []string
 	TrailsArgs       []string
 	ThreadsArgs      []string
@@ -78,6 +79,7 @@ const (
 	ActionUninstallHooks // `entire-tail uninstall-hooks`
 	ActionTap            // `entire-tail tap <start|status|stop|install|uninstall>`
 	ActionLink           // `entire-tail link <start|install|uninstall|stop|status>`
+	ActionServe          // `entire-tail serve <start|status|secret|install|uninstall>`
 	ActionWTF            // `entire-tail wtf`: today's session dashboard
 	ActionTrails         // `entire-tail trails`: trail-first today view
 	ActionThreads        // `entire-tail threads`: agent-facing thread commands
@@ -193,6 +195,10 @@ func parseCLI(args []string, getenv func(string) string, prefs savedPrefs) (Conf
 	if len(args) > 0 && args[0] == "link" {
 		c.LinkArgs = args[1:]
 		return c, ActionLink, nil
+	}
+	if len(args) > 0 && args[0] == "serve" {
+		c.ServeArgs = append([]string(nil), args[1:]...)
+		return c, ActionServe, nil
 	}
 	if len(args) > 0 && args[0] == "wtf" {
 		c.WTFArgs = append([]string(nil), args[1:]...)

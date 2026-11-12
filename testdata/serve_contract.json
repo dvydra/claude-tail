@@ -1,0 +1,193 @@
+{
+  "records": {
+    "before": 0,
+    "end": 3218,
+    "records": [
+      {
+        "kind": "USER",
+        "ts": "2026-01-02 15:04:05",
+        "body": "Check the build and bump the version.",
+        "start": 45,
+        "end": 158
+      },
+      {
+        "kind": "CLAUDE",
+        "ts": "2026-01-02 15:04:06",
+        "body": "Sure. Reading, building, then bumping the version.",
+        "slack": "Sure. Reading, building, then bumping the version.",
+        "start": 158,
+        "end": 571
+      },
+      {
+        "kind": "TOOLUSE",
+        "name": "Read",
+        "summary": "/proj/main.go",
+        "start": 158,
+        "end": 571
+      },
+      {
+        "kind": "TOOLUSE",
+        "name": "Bash",
+        "summary": "go build ./...",
+        "start": 158,
+        "end": 571
+      },
+      {
+        "kind": "TOOLUSE",
+        "name": "Edit",
+        "summary": "/proj/main.go",
+        "start": 158,
+        "end": 571
+      },
+      {
+        "kind": "TOOLRESULT",
+        "n": 1,
+        "result": {
+          "summary": "Read 42 lines"
+        },
+        "start": 571,
+        "end": 743
+      },
+      {
+        "kind": "TOOLRESULT",
+        "n": 1,
+        "result": {
+          "output": [
+            "ok",
+            "built 1 package"
+          ]
+        },
+        "start": 743,
+        "end": 937
+      },
+      {
+        "kind": "TOOLRESULT",
+        "n": 1,
+        "result": {
+          "summary": "Added 1 line, removed 1 line",
+          "diff": [
+            {
+              "sign": " ",
+              "num": 12,
+              "text": "func main() {"
+            },
+            {
+              "sign": "-",
+              "num": 13,
+              "text": "  version := \"0.7.0\""
+            },
+            {
+              "sign": "+",
+              "num": 13,
+              "text": "  version := \"0.7.1\""
+            }
+          ]
+        },
+        "start": 937,
+        "end": 1254
+      },
+      {
+        "kind": "CLAUDE",
+        "ts": "2026-01-02 15:04:10",
+        "body": "Here is what I found:\n\n- item one\n- item two\n\n```go\nfunc main() {}\n```\n\nDone.",
+        "slack": "Here is what I found:\n\n• item one\n• item two\n\n```\nfunc main() {}\n```\n\nDone.",
+        "start": 1254,
+        "end": 1446
+      },
+      {
+        "kind": "TASKNOTE",
+        "ts": "2026-01-02 15:04:14",
+        "body": "Monitor event: \"CI on #3304\" · lint: pass, test: pass, Entire Gates: fail",
+        "start": 1446,
+        "end": 1902
+      },
+      {
+        "kind": "AGENTSPAWN",
+        "ts": "2026-01-02 15:04:10",
+        "agentDesc": "Investigate the flaky test",
+        "agentType": "general-purpose",
+        "start": 1902,
+        "end": 2158
+      },
+      {
+        "kind": "QUESTION",
+        "ts": "2026-01-02 15:04:11",
+        "questions": [
+          {
+            "header": "Scope",
+            "question": "Which approach?",
+            "options": [
+              "Fast — quick but rough",
+              "Careful"
+            ]
+          }
+        ],
+        "start": 2158,
+        "end": 2436
+      },
+      {
+        "kind": "USER",
+        "ts": "2026-01-02 15:04:12",
+        "body": "chose Careful",
+        "start": 2436,
+        "end": 2649
+      },
+      {
+        "kind": "USER",
+        "ts": "2026-01-02 15:04:13",
+        "body": "here is a long paste:\nline1\nline2\nline3\nline4\nline5\nline6\nline7",
+        "start": 2649,
+        "end": 2795
+      },
+      {
+        "kind": "TASKNOTE",
+        "ts": "2026-01-02 15:04:15",
+        "body": "Monitor \"CI on #3304\" stream ended",
+        "start": 2795,
+        "end": 3218
+      }
+    ]
+  },
+  "sessions": {
+    "generatedAt": 1800000000,
+    "groups": [
+      {
+        "thread": {
+          "slug": "phone",
+          "name": "Phone companion",
+          "status": "open",
+          "next": "Spec done."
+        },
+        "sessions": [
+          {
+            "id": "aaaaaaaa-0000-0000-0000-000000000001",
+            "agent": "claude",
+            "title": "repo-1",
+            "cwd": "/Users/x/src/repo",
+            "branch": "main",
+            "running": true,
+            "pid": 7,
+            "state": "thinking",
+            "updated": 1799999995,
+            "thread": "phone"
+          }
+        ]
+      },
+      {
+        "thread": null,
+        "sessions": [
+          {
+            "id": "aaaaaaaa-0000-0000-0000-000000000002",
+            "agent": "claude",
+            "title": "earlier",
+            "cwd": "/Users/x/src/repo",
+            "profile": "personal",
+            "running": false,
+            "state": "exited",
+            "updated": 1799999400
+          }
+        ]
+      }
+    ]
+  }
+}

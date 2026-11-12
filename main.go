@@ -58,6 +58,11 @@ func main() {
 			die(err.Error())
 		}
 		return
+	case ActionServe:
+		if err := runServe(cfg.ServeArgs, firstNonEmpty(os.Getenv("HOME"), mustHome()), os.Getenv, os.Stdout); err != nil {
+			die(err.Error())
+		}
+		return
 	case ActionWTF:
 		if err := runWTF(cfg); err != nil {
 			die(err.Error())
