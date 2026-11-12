@@ -500,6 +500,19 @@ Everything downstream is agent-agnostic and consumes only `Record`s.
   on `resumeCh`, sharing the SAME tty fd (two fds on one tty race for input).
   **Gotcha:** a raw timed read reports a 0-byte timeout as `(0, io.EOF)` — treat
   that as a follow tick, not end-of-input, or the overlay exits instantly
+- `pinview.go` — the `p` **pin view**: the tail in an alt-screen view that
+  entire-tail scrolls itself, because iTerm never says when the reader scrolls
+  its scrollback. It opens pinned to the bottom and follows; scrolling up
+  (wheel, ↑, PgUp, g) pauses it and the footer counts the lines below; End/G/p
+  re-pins; p while pinned or q/Esc leaves. The overlay hand-off is the focus
+  overlay's (keyboard parks on `resumeCh`). It renders with its OWN renderer
+  (`pinRenderer` copies the tail's theme/tool style/collapse/mrkdwn), so the
+  tail's layout state is untouched and the live loop just catches up on exit.
+  `pinSource` renders append-only transcripts incrementally (byte offset, like
+  the tail) and Amp/agy or a width change in full. Mouse reporting
+  (`?1000h`+`?1006h`) is on only inside the view, so the wheel is input; plain
+  drag-select is lost there (Option-drag works), never in the tail. Trail
+  status lines are not shown in the view
 - `agentpane.go` — finds the agent pane beside this tail for Ctrl-T send mode
   (`agentPaneFor` → `tabAgentPane`): a claude/amp in OUR iTerm tab, preferring the
   one writing the tailed session, else a lone one in the tab (adopt.go's

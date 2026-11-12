@@ -188,6 +188,7 @@ events show as they stream:
 | `t`            | cycle tool-call rendering: **full → dots → hidden**           |
 | `T`            | cycle the color **theme** — steps through the bundled themes and re-renders the whole transcript in the new theme |
 | `c`            | toggle collapsing of long user pastes                         |
+| `p`            | **pin to bottom** — the tail in a full-screen view that follows the end as it grows. Scrolling up (wheel, ↑, PgUp) pauses it and the footer counts the lines below; End, `G` or `p` pins it again. `p` while pinned, or `q`/Esc, returns to the normal tail. Plain drag-select is off in this view (Option-drag works in iTerm) |
 | `→`            | **focus subagents** — open the session's subagent transcripts (see below) |
 | `g`            | **trail status**: agents, gates, findings and merge state for every Entire trail this session watches (see "Trail status lines") |
 | `r`            | re-render the whole transcript with current settings (`t`/`T`/`c`/`m`/`w` already do this themselves) |

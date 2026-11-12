@@ -32,6 +32,7 @@ const (
 	keyRestartArm    // Ctrl-R: ask whether to restart the tail
 	keyRestart       // the `y` that confirms it; the keyboard stops reading
 	keyRestartCancel // any other key after Ctrl-R
+	keyPin           // p: the pinned, self-scrolling view (pinview.go)
 )
 
 // keyActionFor maps a raw input byte to an action. Ctrl-C is left to the signal
@@ -66,6 +67,8 @@ func keyActionFor(b byte) keyAction {
 		return keyTrails
 	case 'w', 'W':
 		return keyToggleWrap
+	case 'p', 'P':
+		return keyPin
 	case sendToggle:
 		return keySend
 	case restartToggle:
@@ -211,6 +214,9 @@ func startKeyboardOn(tty *os.File, saved string, treeEnabled bool, codeCh chan<-
 				<-resumeCh
 			case keyTrails:
 				overlayCh <- keyTrails
+				<-resumeCh
+			case keyPin:
+				overlayCh <- keyPin
 				<-resumeCh
 			case keySend:
 				overlayCh <- keySend

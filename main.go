@@ -1005,6 +1005,20 @@ func tailSession(cfg Config, agent Agent, session, home, pwd string, scanner *co
 				runFocus(kbTTY, agent, cur, home, theme)
 			case keyDrift:
 				runDrift(kbTTY, cur, home, theme)
+			case keyPin:
+				// The view renders the transcript itself, with its own renderer,
+				// so the tail's layout state (r) is untouched and the live loop
+				// simply catches up on what landed while it was open.
+				runPinView(kbTTY, theme, &pinSource{
+					path:    cur,
+					rewrite: agent == AgentAmp || agent == AgentAgy,
+					newR:    pinRenderer(r),
+					emit: func(pr *Renderer, line []byte) {
+						for _, rec := range normalize(agent, line, loc) {
+							pr.emit(rec)
+						}
+					},
+				})
 			case keyTrails:
 				if tracker == nil {
 					overlayMsg = "trail status is off (--no-trails, no entire on PATH, or not a Claude/Amp tail)"
@@ -1808,6 +1822,11 @@ LIVE KEYS (while following, on an interactive terminal):
   y                         Copy the last agent message to the clipboard as
                             Slack mrkdwn. Press again within 3s to add the
                             message before it.
+  p                         Pin to bottom: open the tail in an alt-screen view
+                            that sticks to the end as the transcript grows.
+                            Scrolling up (wheel, ↑, PgUp) pauses it; End, G or
+                            p pins it again. p while pinned, or q/Esc, goes
+                            back to the normal tail.
   →                         Focus Claude subagents or Amp child threads in an
                             alt-screen view. ←/→ cycles between them, ↑↓ scrolls,
                             r reloads, q/Esc returns. No-op when none exist.

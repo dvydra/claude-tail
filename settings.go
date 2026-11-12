@@ -488,6 +488,7 @@ func settingsKeys(treeEnabled bool) []string {
 		kv("r", "re-render the history on demand"),
 		kv("d", "drift check — what you asked for vs what you're doing"),
 		kv("g", "trail status: agents, gates, findings for this session's trails"),
+		kv("p", "pin to bottom: a view that follows the end; scroll up to pause"),
 		kv("→", "focus subagents"),
 		kv("Ctrl-T", "type into the agent pane (Ctrl-T again to stop)"),
 		kv("Ctrl-W", "open workspace around this tail (unsplit iTerm tab only)"),
