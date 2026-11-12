@@ -126,7 +126,7 @@ All under `/v1`, JSON, behind the shared secret.
 
 0. **Spike.** Done in part on 2026-11-13: from a one-shot LaunchAgent (`launchctl bootstrap gui/501`), osascript typed into an iTerm session by id and opened a tab with a `command`, with no Automation prompt. Still unverified: the same with the screen locked. Daniel chose to assume it works; M2 gets checked locked before it's called done. Lock state is readable from `ioreg -n Root -d1`: `CGSSessionScreenIsLocked"=Yes` appears only while locked, and `IOConsoleLocked` read `No` in every sample, so it isn't trusted.
 1. **Read API.** `serve` with `/sessions`, `/records`, `/stream`, `/folders`, shared-secret check, LaunchAgent install, power assertion. Contract fixture.
-2. **Write API.** send, answer, interrupt; new, resume, thread open into the phone window.
+2. **Write API.** send, answer, interrupt; new, resume, thread open into the phone window. Done 2026-11-13, verified live with the screen unlocked: new session, single-line and two-line sends, a question card answered with `2`, Esc mid-reply, `/exit` through its numbered dialog, resume. Still unverified with the screen locked. Thread open is covered by tests only.
 3. **Cluster.** `tail.drjelly.org`, Caddy, Pocket ID app client, oauth2-proxy flags (k3s-config).
 4. **App.** Login, list, session screen, controls, copy, new-session form.
 5. **Push.** APNs from the Mac, idle/lock gate, mute, tap-through.

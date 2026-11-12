@@ -36,6 +36,11 @@ func testServer(t *testing.T, transcript string) (*server, *httptest.Server) {
 			}
 			return ""
 		},
+		paneOf:    func(int) string { return "PANE-UUID" },
+		newID:     func() string { return "cccccccc-0000-0000-0000-000000000009" },
+		self:      func() string { return "/bin/entire-tail" },
+		claudeBin: func() string { return "/bin/claude" },
+		register:  func(string, string) error { return nil },
 	}
 	s.cache = newRecordCache(s.loc)
 	ts := httptest.NewServer(s.handler())
@@ -233,7 +238,7 @@ func TestServeInstallUsesSeams(t *testing.T) {
 	oldL, oldU, oldW := serveAgentLoad, serveAgentUnload, serveAgentWait
 	serveAgentLoad = func(string) error { loaded++; return nil }
 	serveAgentUnload = func(string) error { unloaded++; return nil }
-	serveAgentWait = func(string, time.Duration) (serveState, bool) { return serveState{Pid: 42, Port: 47392}, true }
+	serveAgentWait = func(string, int, time.Duration) (serveState, bool) { return serveState{Pid: 42, Port: 47392}, true }
 	defer func() { serveAgentLoad, serveAgentUnload, serveAgentWait = oldL, oldU, oldW }()
 
 	var out bytes.Buffer

@@ -37,7 +37,9 @@ const (
 
 func serveDir(home string) string        { return filepath.Join(home, ".claude", "entire-tail", "serve") }
 func serveSecretPath(home string) string { return filepath.Join(serveDir(home), "secret") }
-func serveStatePath(home string) string  { return filepath.Join(serveDir(home), "daemon.json") }
+func serveStatePath(home string, port int) string {
+	return filepath.Join(serveDir(home), "daemon-"+strconv.Itoa(port)+".json")
+}
 func serveLogPath(home string) string    { return filepath.Join(serveDir(home), "daemon.log") }
 func serveAgentPath(home string) string {
 	return filepath.Join(home, "Library", "LaunchAgents", serveAgentLabel+".plist")
@@ -87,6 +89,14 @@ type server struct {
 	foldMu   sync.Mutex
 	foldAt   time.Time
 	foldList []apiFolder
+
+	// write side (serve_write.go)
+	launchMu  sync.Mutex
+	paneOf    func(pid int) string
+	newID     func() string
+	self      func() string
+	claudeBin func() string
+	register  func(slug, id string) error
 }
 
 type apiFolder struct {
@@ -130,6 +140,13 @@ func newServer(home, secret string, getenv func(string) string) *server {
 		return out
 	}
 	s.pathOf = func(id string) string { return serveTranscriptPath(home, id) }
+	s.paneOf = func(pid int) string { return servePaneOf(pid) }
+	s.newID = newSessionID
+	s.self = selfPath
+	s.claudeBin = func() string {
+		return paneBin(resolveClaudeBin(defaultConfig(getenv, loadPrefs(home)), exec.LookPath, io.Discard))
+	}
+	s.register = func(slug, id string) error { return registerSession(threadsRoot(getenv), slug, "claude", id) }
 	return s
 }
 
@@ -152,6 +169,12 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /v1/sessions/{id}/records", s.records)
 	mux.HandleFunc("GET /v1/sessions/{id}/stream", s.stream)
 	mux.HandleFunc("GET /v1/folders", s.listFolders)
+	mux.HandleFunc("POST /v1/sessions/{id}/send", s.send)
+	mux.HandleFunc("POST /v1/sessions/{id}/answer", s.answer)
+	mux.HandleFunc("POST /v1/sessions/{id}/interrupt", s.interrupt)
+	mux.HandleFunc("POST /v1/sessions/{id}/resume", s.resume)
+	mux.HandleFunc("POST /v1/sessions", s.newSession)
+	mux.HandleFunc("POST /v1/threads/{slug}/open", s.openThread)
 	return s.auth(mux)
 }
 
@@ -187,17 +210,22 @@ func (s *server) sessions(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, map[string]any{"groups": groups, "generatedAt": now})
 }
 
-func (s *server) listFolders(w http.ResponseWriter, _ *http.Request) {
+// folderList is the tree's repo groups, cached for a minute: building it runs
+// git per folder.
+func (s *server) folderList() []apiFolder {
 	s.foldMu.Lock()
+	defer s.foldMu.Unlock()
 	if s.foldList == nil || s.now().Sub(s.foldAt) > time.Minute {
 		s.foldList, s.foldAt = s.folders(s.now().Unix()), s.now()
 	}
-	list := s.foldList
-	s.foldMu.Unlock()
-	if list == nil {
-		list = []apiFolder{}
+	if s.foldList == nil {
+		return []apiFolder{}
 	}
-	writeJSON(w, map[string]any{"folders": list})
+	return s.foldList
+}
+
+func (s *server) listFolders(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, map[string]any{"folders": s.folderList()})
 }
 
 func (s *server) transcript(w http.ResponseWriter, r *http.Request) (string, bool) {
@@ -371,9 +399,9 @@ type serveState struct {
 	Started string `json:"started"`
 }
 
-func readServeState(home string) (serveState, bool) {
+func readServeState(home string, port int) (serveState, bool) {
 	var st serveState
-	b, err := os.ReadFile(serveStatePath(home))
+	b, err := os.ReadFile(serveStatePath(home, port))
 	if err != nil || json.Unmarshal(b, &st) != nil || st.Pid == 0 {
 		return serveState{}, false
 	}
@@ -409,12 +437,12 @@ func runServeDaemon(home string, port int, getenv func(string) string, out io.Wr
 	}
 	st := serveState{Pid: os.Getpid(), Port: port, Started: time.Now().Format(time.RFC3339)}
 	b, _ := json.Marshal(st)
-	if err := atomicWrite(serveStatePath(home), b); err != nil {
+	if err := atomicWrite(serveStatePath(home, port), b); err != nil {
 		return err
 	}
 	defer func() {
-		if cur, ok := readServeState(home); ok && cur.Pid == st.Pid {
-			os.Remove(serveStatePath(home))
+		if cur, ok := readServeState(home, port); ok && cur.Pid == st.Pid {
+			os.Remove(serveStatePath(home, port))
 		}
 	}()
 
@@ -437,6 +465,11 @@ func runServeDaemon(home string, port int, getenv func(string) string, out io.Wr
 	return nil
 }
 
+// xmlEscape makes s safe inside a plist <string>.
+func xmlEscape(s string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
+}
+
 // Seams for install/uninstall, so a test never loads a real LaunchAgent.
 var (
 	serveAgentLoad   = launchctlLoad
@@ -444,10 +477,10 @@ var (
 	serveAgentWait   = waitForServe
 )
 
-func waitForServe(home string, d time.Duration) (serveState, bool) {
+func waitForServe(home string, port int, d time.Duration) (serveState, bool) {
 	deadline := time.Now().Add(d)
 	for {
-		if st, ok := readServeState(home); ok && serveProbe(home, st, 300*time.Millisecond) {
+		if st, ok := readServeState(home, port); ok && serveProbe(home, st, 300*time.Millisecond) {
 			return st, true
 		}
 		if time.Now().After(deadline) {
@@ -458,8 +491,9 @@ func waitForServe(home string, d time.Duration) (serveState, bool) {
 }
 
 // serveAgentPlist is the LaunchAgent. It runs in the GUI session, which is
-// what lets osascript reach iTerm later.
-func serveAgentPlist(bin string, port int, logPath string) string {
+// what lets osascript reach iTerm. PATH is the installing shell's: launchd's
+// default has no ~/.local/bin, so a launched pane would not find claude.
+func serveAgentPlist(bin string, port int, logPath, pathEnv string) string {
 	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -478,9 +512,13 @@ func serveAgentPlist(bin string, port int, logPath string) string {
   <key>ThrottleInterval</key><integer>10</integer>
   <key>StandardOutPath</key><string>%s</string>
   <key>StandardErrorPath</key><string>%s</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>%s</string>
+  </dict>
 </dict>
 </plist>
-`, serveAgentLabel, bin, port, logPath, logPath)
+`, serveAgentLabel, bin, port, logPath, logPath, xmlEscape(pathEnv))
 }
 
 func runServe(args []string, home string, getenv func(string) string, out io.Writer) error {
@@ -508,7 +546,7 @@ func runServe(args []string, home string, getenv func(string) string, out io.Wri
 	case "start":
 		return runServeDaemon(home, port, getenv, out)
 	case "status":
-		st, ok := readServeState(home)
+		st, ok := readServeState(home, port)
 		if !ok {
 			fmt.Fprintln(out, "entire-tail serve: not running")
 			return nil
@@ -538,7 +576,7 @@ func runServe(args []string, home string, getenv func(string) string, out io.Wri
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return err
 		}
-		if err := os.WriteFile(path, []byte(serveAgentPlist(bin, port, serveLogPath(home))), 0o644); err != nil {
+		if err := os.WriteFile(path, []byte(serveAgentPlist(bin, port, serveLogPath(home), getenv("PATH"))), 0o644); err != nil {
 			return err
 		}
 		if looksEphemeralBinary(bin) {
@@ -549,7 +587,7 @@ func runServe(args []string, home string, getenv func(string) string, out io.Wri
 		if err := serveAgentLoad(path); err != nil {
 			return err
 		}
-		if st, ok := serveAgentWait(home, 8*time.Second); ok {
+		if st, ok := serveAgentWait(home, port, 8*time.Second); ok {
 			fmt.Fprintf(out, "entire-tail serve: listening on :%d (pid %d)\n", st.Port, st.Pid)
 			return nil
 		}
@@ -562,7 +600,7 @@ func runServe(args []string, home string, getenv func(string) string, out io.Wri
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			return err
 		}
-		if st, ok := readServeState(home); ok && st.Pid > 0 {
+		if st, ok := readServeState(home, port); ok && st.Pid > 0 {
 			_ = syscall.Kill(st.Pid, syscall.SIGTERM)
 		}
 		fmt.Fprintf(out, "entire-tail serve: LaunchAgent removed and stopped (%s)\n", path)
