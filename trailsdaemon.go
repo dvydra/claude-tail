@@ -163,8 +163,12 @@ var trailsAgentWait = func(home string, since int64) bool {
 
 func runTrailsCommand(args []string, home string, out io.Writer) error {
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "help") {
-		fmt.Fprintln(out, "entire trails: Right now and Today\n\n/ search  Enter open trail  s view session  r refresh  q quit\n\nentire trails install|uninstall|status\nBackground collection is opt-in; without it, collection runs while this view is open.")
+		fmt.Fprintln(out, "entire trails: Right now and Today\n\n/ search  Enter open trail  s view session  r refresh  q quit\n\nentire trails install|uninstall|status\nBackground collection is opt-in; without it, collection runs while this view is open.\n\n"+trailIgnoreUsage)
 		return nil
+	}
+	switch args[0] {
+	case "tracked", "ignored", "ignore", "unignore":
+		return runTrailIgnoreCommand(args, home, os.Getenv, out)
 	}
 	if len(args) != 1 {
 		return fmt.Errorf("trails: expected install|uninstall|status")

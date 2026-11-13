@@ -35,6 +35,13 @@ func trailFYIText(u trailUpdate) string {
 	if u.State.URL != "" {
 		text += " " + u.State.URL
 	}
+	// The tail tracks every trail the transcript names, so some are trails
+	// the session only looked at. Let the agent drop those itself.
+	sel := u.State.URL
+	if sel == "" {
+		sel = u.State.Ref.Key()
+	}
+	text += " (Not a trail you're working on? Run `entire-tail trails ignore " + sel + "` and these stop.)"
 	return text
 }
 

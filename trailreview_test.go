@@ -111,7 +111,7 @@ func TestTrackerUntrack(t *testing.T) {
 	h.tr.Untrack(fixtureChangeRef.Key())
 	h.tr.Observe([]trailMention{mentionAt(fixtureChangeRef, time.Minute)})
 	before := h.f.count()
-	if got := h.stepAt(5 * time.Minute); len(got) != 0 || h.f.count() != before {
+	if got := h.stepAt(5 * time.Minute); !quietDrops(got) || h.f.count() != before {
 		t.Fatalf("a removed change is neither fetched nor sent again: %+v, %d calls", got, h.f.count()-before)
 	}
 }
@@ -124,7 +124,7 @@ func TestTrackerUntrackPushing(t *testing.T) {
 	h.tr.Follow(writeTranscript(t, "/r"))
 	h.stepAt(0)
 	h.tr.Untrack(fixtureChangeRef.Key())
-	if got := h.stepAt(5 * time.Minute); len(got) != 0 || h.f.calls[showKey("k3s-config/10")] != 1 {
+	if got := h.stepAt(5 * time.Minute); !quietDrops(got) || h.f.calls[showKey("k3s-config/10")] != 1 {
 		t.Fatalf("the session's own change can be removed too: %+v", got)
 	}
 }

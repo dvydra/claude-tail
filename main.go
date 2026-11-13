@@ -1057,7 +1057,12 @@ func tailSession(cfg Config, agent Agent, session, home, pwd string, scanner *co
 					trailRemoved[key] = true
 					delete(trailStates, key)
 				}
-				runTrailModal(kbTTY, theme, load, tracker.Refresh, remove)
+				restore := func(key string) {
+					tracker.Unignore(key)
+					delete(trailRemoved, key)
+					tracker.Refresh()
+				}
+				runTrailModal(kbTTY, theme, load, tracker.Refresh, remove, restore, tracker.Ignored)
 			case keyHelp:
 				// The state shown is sampled HERE, not at startup: t/T/c/m/w may
 				// all have moved since the banner was printed.

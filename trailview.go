@@ -699,11 +699,13 @@ var trailExtrasFetch = func(s changeState) trailExtras {
 	return fetchTrailExtras(context.Background(), trailExecRun, s, time.Now())
 }
 
-// runTrailModal draws the modal until q/Esc. load is called every frame (the
-// read is timed, so new state shows up while it is open); refresh is `r`,
-// remove is `x` on the selected change. Sessions and activity load in the
+// runTrailModal draws the panel until q/Esc. It opens on the list
+// (traillist.go); ⏎ shows one trail's full card and Esc goes back to the list.
+// load is called every frame (the read is timed, so new state shows up while
+// it is open); refresh is `r`; remove ignores a trail for this session and
+// restore tracks an ignored one again. Sessions and activity load in the
 // background and appear when they land.
-func runTrailModal(tty *os.File, theme Theme, load func() ([]changeState, []trailNoteRec, map[string]string, string), refresh func(), remove func(key string)) {
+func runTrailModal(tty *os.File, theme Theme, load func() ([]changeState, []trailNoteRec, map[string]string, string), refresh func(), remove, restore func(key string), ignored func() map[string]bool) {
 	if tty == nil {
 		return
 	}
@@ -718,28 +720,57 @@ func runTrailModal(tty *os.File, theme Theme, load func() ([]changeState, []trai
 	defer io.WriteString(tty, "\x1b[?25h\x1b[?1049l")
 
 	extras := newTrailExtrasCache(trailExtrasFetch, time.Now)
-	st := trailModalState{}
+	list := trailListState{}
+	card := trailModalState{}
 	selKey := ""
 	buf := make([]byte, 16)
 	for {
-		states, notes, errs, branch := load()
+		states, _, errs, branch := load()
+		ign := trailIgnoredSorted(ignored(), states)
 		w, h := termSize(tty)
 		now := time.Now()
-		_, rows := trailModalLines(states, notes, errs, branch, theme, w, "", extras.Get, now)
-		// Keep the selection on the same change when others come and go.
-		for i, row := range rows {
-			if row.Key == selKey {
-				st.Sel = i
+
+		// The card for a trail that has since gone (merged, ignored from the
+		// CLI) falls back to the list.
+		var one []changeState
+		for _, s := range states {
+			if s.Ref.Key() == list.Detail {
+				one = append(one, s)
 			}
 		}
-		st.Sel = min(max(st.Sel, 0), max(len(rows)-1, 0))
-		if len(rows) > 0 {
-			selKey = rows[st.Sel].Key
+		if len(one) == 0 {
+			list.Detail = ""
 		}
-		lines, _ := trailModalLines(states, notes, errs, branch, theme, w, selKey, extras.Get, now)
+
+		var lines []string
+		var rows []trailListRow
+		var cardRows []trailModalRow
+		hint := ""
+		if list.Detail == "" {
+			_, rows = trailListLines(states, ign, errs, branch, theme, w, -1)
+			// Keep the selection on the same trail when others come and go.
+			for i, row := range rows {
+				if row.Key == selKey {
+					list.Sel = i
+				}
+			}
+			list.Sel = min(max(list.Sel, 0), max(len(rows)-1, 0))
+			if len(rows) > 0 {
+				selKey = rows[list.Sel].Key
+			}
+			lines, rows = trailListLines(states, ign, errs, branch, theme, w, list.Sel)
+			hint = trailListHint(rows, list.Sel)
+		} else {
+			lines, cardRows = trailModalLines(one, nil, errs, branch, theme, w, list.Detail, extras.Get, now)
+			hint = " ↑↓ scroll · ⏎ open · x ignore · esc back · r refresh "
+		}
 		body := helpBodyRows(len(lines), h)
-		st.Top = min(max(st.Top, 0), max(len(lines)-body, 0))
-		io.WriteString(tty, drawPanel(lines, st.Top, w, h, theme, " ↑↓ select · ⏎ open · x remove · r refresh · q close "))
+		top := &list.Top
+		if list.Detail != "" {
+			top = &card.Top
+		}
+		*top = min(max(*top, 0), max(len(lines)-body, 0))
+		io.WriteString(tty, drawPanel(lines, *top, w, h, theme, hint))
 
 		// A raw timed read reports a quiet interval as (0, io.EOF): a redraw
 		// tick, not the end of input (focus.go's gotcha).
@@ -751,24 +782,56 @@ func runTrailModal(tty *os.File, theme Theme, load func() ([]changeState, []trai
 			continue
 		}
 		k, r := decodeKey(buf[:n])
-		var act trailModalAction
-		st, act = updateTrailModal(st, rows, len(lines), body, k, r)
+
+		if list.Detail != "" {
+			key := list.Detail
+			switch {
+			case k == kRune && r == 'g':
+				return
+			case k == kEsc || k == kLeft || k == kBackspace || (k == kRune && (r == 'q' || r == 'Q')):
+				list.Detail = ""
+				continue
+			case k == kCtrlC:
+				return
+			}
+			var act trailModalAction
+			card, act = updateTrailModal(card, cardRows, len(lines), body, k, r)
+			switch act {
+			case trailModalRefresh:
+				refresh()
+				extras.Expire()
+			case trailModalRemove:
+				remove(key)
+				list.Detail = ""
+			case trailModalOpen:
+				if len(one) > 0 && one[0].URL != "" {
+					_ = trailOpenURL(one[0].URL)
+				}
+			}
+			continue
+		}
+
+		var act trailListAction
+		list, act = updateTrailList(list, rows, len(lines), body, k, r)
 		if len(rows) > 0 {
-			selKey = rows[st.Sel].Key
+			selKey = rows[list.Sel].Key
 		}
 		switch act {
-		case trailModalClose:
+		case trailListClose:
 			return
-		case trailModalRefresh:
+		case trailListRefresh:
 			refresh()
 			extras.Expire()
-		case trailModalRemove:
+		case trailListIgnore:
 			remove(selKey)
-			selKey = ""
-		case trailModalOpen:
-			if u := rows[st.Sel].URL; u != "" {
+		case trailListRestore:
+			restore(selKey)
+		case trailListOpen:
+			if u := rows[list.Sel].URL; u != "" {
 				_ = trailOpenURL(u)
 			}
+		case trailListDetail:
+			card = trailModalState{}
 		}
 	}
 }

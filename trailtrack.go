@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"sort"
@@ -56,7 +57,8 @@ type trailTracker struct {
 	refresh  bool
 	errs     map[string]string
 	branch   string          // the session's branch, for the modal's "nothing found" line
-	ignored  map[string]bool // removed in the g panel: never tracked again this run
+	ignored  map[string]bool // removed in the g panel, also saved per session (trailignore.go)
+	sessions []string        // every session id followed this run, newest last
 
 	wake  chan struct{} // Refresh: step now rather than at the next tick
 	steps atomic.Int64  // completed steps (tests)
@@ -71,6 +73,7 @@ type trailTracker struct {
 	head       string
 	remotes    map[string]string // cwd → forge/owner/repo
 	expansions map[string]trailExpansion
+	published  string // the tracked list last written, to skip identical writes
 }
 
 // trailExecRun is the real command runner. Tests pass a fake instead.
@@ -90,13 +93,49 @@ func newTrailTracker(deps trailTrackerDeps, out chan<- trailUpdate) *trailTracke
 	}
 }
 
-// Untrack stops watching a change for the rest of this run, whatever mentions
-// it again (the `x` key in the g panel). Not persisted: a restart brings it back.
+// Untrack stops watching a change, whatever mentions it again (the `x` key in
+// the g panel). It is saved to the session's ignore list, so a restart keeps it.
 func (t *trailTracker) Untrack(key string) {
 	t.mu.Lock()
 	t.ignored[key] = true
 	delete(t.errs, key)
+	sid := ""
+	if n := len(t.sessions); n > 0 {
+		sid = t.sessions[n-1]
+	}
 	t.mu.Unlock()
+	if sid != "" {
+		_, _ = setTrailIgnored(t.deps.Home, sid, true, key)
+	}
+}
+
+// Unignore undoes Untrack, and an ignore from the CLI, for every session this
+// run has followed.
+func (t *trailTracker) Unignore(key string) {
+	t.mu.Lock()
+	delete(t.ignored, key)
+	sids := append([]string(nil), t.sessions...)
+	t.mu.Unlock()
+	for _, sid := range sids {
+		_, _ = setTrailIgnored(t.deps.Home, sid, false, key)
+	}
+}
+
+// Ignored is every key ignored for the sessions this run has followed.
+func (t *trailTracker) Ignored() map[string]bool {
+	t.mu.Lock()
+	out := make(map[string]bool, len(t.ignored))
+	for k := range t.ignored {
+		out[k] = true
+	}
+	sids := append([]string(nil), t.sessions...)
+	t.mu.Unlock()
+	for _, sid := range sids {
+		for _, k := range readTrailIgnored(t.deps.Home, sid) {
+			out[k] = true
+		}
+	}
+	return out
 }
 
 // Branch is the session's current branch, as last read.
@@ -127,9 +166,14 @@ func (t *trailTracker) Observe(ms []trailMention) {
 }
 
 // Follow names the transcript being tailed; its cwd decides the pushing branch.
+// Each session id followed is remembered, so an ignore made before a /clear or
+// a worktree fork still holds after the tail follows the next session.
 func (t *trailTracker) Follow(path string) {
 	t.mu.Lock()
 	t.path = path
+	if sid := sessionIDFromPath(path); sid != "" && !inList(sid, t.sessions) {
+		t.sessions = append(t.sessions, sid)
+	}
 	t.mu.Unlock()
 }
 
@@ -286,11 +330,12 @@ func (t *trailTracker) step(ctx context.Context) {
 	for _, m := range t.mentions {
 		mentions = append(mentions, m)
 	}
-	ignored := make(map[string]bool, len(t.ignored))
-	for k := range t.ignored {
-		ignored[k] = true
+	sid := ""
+	if n := len(t.sessions); n > 0 {
+		sid = t.sessions[n-1]
 	}
 	t.mu.Unlock()
+	ignored := t.Ignored()
 	skip := func(k string) bool { return t.dropped[k] || ignored[k] }
 
 	forced := map[string]bool{}
@@ -321,6 +366,9 @@ func (t *trailTracker) step(ctx context.Context) {
 			continue
 		}
 		if r.Kind == trailRefProject {
+			if skip(r.Key()) {
+				continue
+			}
 			for _, c := range t.expand(ctx, r, now) {
 				consider(c, m.At)
 			}
@@ -375,10 +423,16 @@ func (t *trailTracker) step(ctx context.Context) {
 		if tracked[k] || t.dropped[k] {
 			continue
 		}
-		// Removed by hand: the panel already forgot it, so no last fetch.
+		// Ignored: no last fetch, and no line. The update only tells the
+		// panel to forget it (an ignore from the CLI never went through it).
 		if ignored[k] {
+			u := trailUpdate{State: *p, Dropped: true}
 			delete(t.prev, k)
 			delete(t.due, k)
+			t.setErr(k, "")
+			if !send(u) {
+				return
+			}
 			continue
 		}
 		u, ok := t.fetch(ctx, p.Ref, now, true)
@@ -391,6 +445,33 @@ func (t *trailTracker) step(ctx context.Context) {
 		if !send(u) {
 			return
 		}
+	}
+	t.publishTracked(sid, tracked)
+}
+
+// publishTracked writes what this tail tracks for `entire-tail trails
+// tracked`, only when it changed.
+func (t *trailTracker) publishTracked(sid string, tracked map[string]bool) {
+	if sid == "" {
+		return
+	}
+	states := make([]changeState, 0, len(tracked))
+	for k := range tracked {
+		if p := t.prev[k]; p != nil {
+			states = append(states, *p)
+		}
+	}
+	pk := ""
+	if !t.pushing.zero() {
+		pk = t.pushing.Key()
+	}
+	f := trailTrackedFile{Tracked: trailTrackedEntries(states, pk)}
+	b, _ := json.Marshal(f)
+	if string(b) == t.published {
+		return
+	}
+	if writeTrailJSON(trailIgnorePath(t.deps.Home, sid, "tracked"), f) == nil {
+		t.published = string(b)
 	}
 }
 

@@ -22,7 +22,7 @@ func fyiUpdate() trailUpdate {
 
 func TestTrailFYIText(t *testing.T) {
 	got := trailFYIText(fyiUpdate())
-	for _, want := range []string{"FYI from entire-tail", "no action needed", "k3s-config/10", "P32", "CI failed", "https://entire.io/et/dvydra/k3s-config/trails/10"} {
+	for _, want := range []string{"FYI from entire-tail", "no action needed", "k3s-config/10", "P32", "CI failed", "https://entire.io/et/dvydra/k3s-config/trails/10", "entire-tail trails ignore https://entire.io/et/dvydra/k3s-config/trails/10"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in %q", want, got)
 		}

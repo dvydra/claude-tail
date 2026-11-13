@@ -128,6 +128,10 @@ ln -sfn "$HOME/.agents/skills/threads-bootstrap" "$HOME/.claude/skills/threads-b
 install_copy "$HERE/docs/skills/thread-title/SKILL.md" "$HOME/.agents/skills/thread-title/SKILL.md"
 ln -sfn "$HOME/.agents/skills/thread-title" "$HOME/.claude/skills/thread-title"
 
+# ── trail-ignore skill (/trail-ignore): same layout ──────────────────────────
+install_copy "$HERE/docs/skills/trail-ignore/SKILL.md" "$HOME/.agents/skills/trail-ignore/SKILL.md"
+ln -sfn "$HOME/.agents/skills/trail-ignore" "$HOME/.claude/skills/trail-ignore"
+
 # ── thread-link skill (/thread-link): same layout, plus Amp like thread-handover
 install_copy "$HERE/docs/skills/thread-link/SKILL.md" "$HOME/.agents/skills/thread-link/SKILL.md"
 ln -sfn "$HOME/.agents/skills/thread-link" "$HOME/.claude/skills/thread-link"

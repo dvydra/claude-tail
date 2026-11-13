@@ -37,6 +37,10 @@ func TestInstallerRegistersTrailsWithoutMonitoring(t *testing.T) {
 		t.Fatal(err)
 	}
 	write("docs/skills/thread-link/SKILL.md", "link body\n")
+	if err := os.MkdirAll(filepath.Join(home, "docs/skills/trail-ignore"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	write("docs/skills/trail-ignore/SKILL.md", "ignore body\n")
 	write("docs/skills/handover-command.md", "command body\n")
 	write("docs/skills/amp-handover-skill.md", "amp handover body\n")
 	write("docs/handover-sessions-skill.md", "---\nname: handover-sessions\n---\nbatch body\n")
@@ -126,6 +130,7 @@ func TestInstallerSkipsSymlinkedHandoverTargets(t *testing.T) {
 	write("docs/skills/threads-bootstrap/SKILL.md", "bootstrap\n")
 	write("docs/skills/thread-title/SKILL.md", "title\n")
 	write("docs/skills/thread-link/SKILL.md", "link\n")
+	write("docs/skills/trail-ignore/SKILL.md", "ignore\n")
 	write("docs/skills/handover-command.md", "new command\n")
 	write("docs/skills/amp-handover-skill.md", "new amp\n")
 	write("docs/handover-sessions-skill.md", "---\nnew batch\n")
