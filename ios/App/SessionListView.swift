@@ -54,7 +54,9 @@ struct SessionListView: View {
             .refreshable { await model.refresh() }
             .navigationDestination(for: Route.self) { r in
                 switch r {
-                case let .session(id): SessionView(id: id)
+                // .id: a widget link swaps [.session(A)] for [.session(B)] in
+                // place, and without it SwiftUI keeps A's view and its model.
+                case let .session(id): SessionView(id: id).id(id)
                 case let .thread(slug): ThreadView(slug: slug) { id in path.append(.session(id)) }
                 case .trails: TrailsDashboardView { id in path.append(.session(id)) }
                 }
