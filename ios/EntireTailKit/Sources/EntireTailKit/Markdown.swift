@@ -86,6 +86,58 @@ public enum Markdown {
         return out
     }
 
+    /// Escapes every lone `~` as `\~` so AttributedString's parser doesn't read
+    /// a single-tilde pair as strikethrough (`iCloud~md~obsidian` lost both
+    /// tildes and had `md` struck out). The twin of tilde.go, for one inline
+    /// block: `~~double~~` still strikes through, and code spans and autolinks
+    /// are copied as they are, since a backslash there would show.
+    public static func escapeLoneTildes(_ s: String) -> String {
+        guard s.contains("~") else { return s }
+        let c = Array(s)
+        var out = ""
+        out.reserveCapacity(c.count + 8)
+        var i = 0
+        while i < c.count {
+            // A code span: a backtick run up to the next run of the same length.
+            if c[i] == "`" {
+                var n = 0
+                while i + n < c.count, c[i + n] == "`" { n += 1 }
+                var j = i + n, close = -1
+                while j < c.count {
+                    if c[j] == "`" {
+                        var m = 0
+                        while j + m < c.count, c[j + m] == "`" { m += 1 }
+                        if m == n { close = j + m; break }
+                        j += m
+                    } else { j += 1 }
+                }
+                let end = close == -1 ? i + n : close
+                out += String(c[i..<end])
+                i = end
+                continue
+            }
+            // An autolink: `<scheme:…>` with no space inside.
+            if c[i] == "<", let gt = c[(i + 1)...].firstIndex(of: ">") {
+                let inner = c[(i + 1)..<gt]
+                if inner.contains(":"), !inner.contains(" "), inner.first?.isLetter == true {
+                    out += String(c[i...gt])
+                    i = gt + 1
+                    continue
+                }
+            }
+            if c[i] == "~" {
+                var n = 0
+                while i + n < c.count, c[i + n] == "~" { n += 1 }
+                out += n == 1 ? #"\~"# : String(repeating: "~", count: n)
+                i += n
+                continue
+            }
+            out.append(c[i])
+            i += 1
+        }
+        return out
+    }
+
     /// `- x`, `* x`, `+ x` or `12. x`, with its indent in levels of two spaces.
     static func bullet(_ line: String) -> MDBlock? {
         let spaces = line.prefix { $0 == " " }.count
