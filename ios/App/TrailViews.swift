@@ -170,13 +170,21 @@ struct TrailsDashboardView: View {
                 let now = b.trails.filter(\.active)
                 let today = b.trails.filter { !$0.active }
                 if b.trails.isEmpty {
-                    Section { Text("No trails today yet.").foregroundStyle(.secondary) }
+                    ContentUnavailableView("No trails today", systemImage: "point.topleft.down.to.point.bottomright.curvepath",
+                                           description: Text("Trails your sessions mention show up here."))
+                        .listRowBackground(Color.clear)
                 }
                 if !now.isEmpty { Section("Right now") { ForEach(now) { row($0) } } }
-                if !today.isEmpty { Section("Earlier today") { ForEach(today) { row($0) } } }
-                Section {
-                    Text("Updated \(Date(timeIntervalSince1970: TimeInterval(b.updatedAt)), style: .relative) ago")
-                        .font(.caption).foregroundStyle(.secondary)
+                if !today.isEmpty {
+                    Section {
+                        ForEach(today) { row($0) }
+                    } header: {
+                        Text("Earlier today")
+                    } footer: {
+                        Text("Updated \(ShortTime.ago(b.updatedAt)) ago")
+                    }
+                } else {
+                    Section {} footer: { Text("Updated \(ShortTime.ago(b.updatedAt)) ago") }
                 }
             } else if error == nil {
                 Section { ProgressView().frame(maxWidth: .infinity) }

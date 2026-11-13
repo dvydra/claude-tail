@@ -11,33 +11,38 @@ struct RecordView: View {
     var body: some View {
         switch record.kind {
         case .user:
-            UserTurn(record: record)
+            UserTurn(record: record).padding(.top, 12).padding(.bottom, 4)
         case .agent:
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 6) {
                 if record.isDone {
-                    Label("Done, over to you", systemImage: "checkmark.circle.fill")
-                        .font(.caption.bold())
-                        .foregroundStyle(.green)
+                    Badge(text: "Done, over to you", symbol: "checkmark.circle.fill", color: .green)
                 }
                 if record.isAPIError {
-                    Label("API error", systemImage: "exclamationmark.octagon.fill")
-                        .font(.caption.bold())
-                        .foregroundStyle(.red)
+                    Badge(text: "API error", symbol: "exclamationmark.octagon.fill", color: .red)
                 }
                 MarkdownText(source: record.body ?? "")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 4)
         case .toolUse:
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 // Not the ⏺ character: iOS draws it as a blue emoji button.
-                Image(systemName: "circle.fill").font(.system(size: 7)).foregroundStyle(.green)
-                Text(record.name ?? "tool").bold()
-                Text(record.summary ?? "").lineLimit(2).truncationMode(.middle)
+                Image(systemName: "circle.fill").font(.system(size: 6)).foregroundStyle(.green)
+                    .alignmentGuide(.firstTextBaseline) { d in d[.bottom] - 1 }
+                (Text(record.name ?? "tool").fontWeight(.semibold).foregroundStyle(p.text.opacity(0.85))
+                    + Text(" ") + Text(record.summary ?? ""))
+                    .lineLimit(2)
+                    .truncationMode(.middle)
             }
-            .font(.caption.monospaced())
+            .font(.footnote.monospaced())
             .foregroundStyle(p.dim)
         case .toolResult:
-            ToolResultView(result: record.result)
+            // A bare "done" says nothing the tool line above didn't.
+            if ToolResultView.isBareDone(record.result) {
+                EmptyView()
+            } else {
+                ToolResultView(result: record.result)
+            }
         case .taskNote:
             Text("⧗ " + (record.body ?? ""))
                 .font(.caption)
@@ -95,6 +100,39 @@ struct UserTurn: View {
     }
 }
 
+/// A small coloured capsule: a status, "needs you".
+struct Chip: View {
+    let text: String
+    let color: Color
+    var symbol: String? = nil
+    var body: some View {
+        HStack(spacing: 3) {
+            if let symbol { Image(systemName: symbol).imageScale(.small) }
+            Text(text)
+        }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(color)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(color.opacity(0.15), in: Capsule())
+    }
+}
+
+/// A small status capsule: "Done, over to you", "API error".
+struct Badge: View {
+    let text: String
+    let symbol: String
+    let color: Color
+    var body: some View {
+        Label(text, systemImage: symbol)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(color.opacity(0.15), in: Capsule())
+    }
+}
+
 struct Meta: View {
     let label: String
     let ts: String?
@@ -120,6 +158,12 @@ struct ToolResultView: View {
     }
     private var hasDetail: Bool { !(result?.diff ?? []).isEmpty || lines.count > 1 }
 
+    static func isBareDone(_ r: ToolResult?) -> Bool {
+        guard let r else { return true }
+        let summary = r.summary ?? ""
+        return (summary.isEmpty || summary == "done") && (r.output ?? []).isEmpty && (r.diff ?? []).isEmpty
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Button {
@@ -128,11 +172,12 @@ struct ToolResultView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text("⎿")
                     Text(title).lineLimit(1)
-                    if hasDetail { Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption2) }
+                    if hasDetail { Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption2.weight(.semibold)) }
                 }
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .font(.caption.monospaced())
+            .font(.footnote.monospaced())
             .foregroundStyle(p.dim)
             if open {
                 ScrollView(.horizontal) {
@@ -256,13 +301,16 @@ struct MarkdownText: View {
         guard var a = try? AttributedString(markdown: Markdown.escapeLoneTildes(s),
                                             options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
         else { return AttributedString(s) }
-        for run in a.runs {
-            guard let intent = run.inlinePresentationIntent else { continue }
+        let runs = a.runs.compactMap { r in r.inlinePresentationIntent.map { (r.range, $0) } }
+        for (range, intent) in runs {
             if intent.contains(.code) {
-                a[run.range].foregroundColor = p.code
-                a[run.range].backgroundColor = p.codeBackground
+                // Monospace runs wide: two steps down keeps it level with
+                // the prose (callout is only a point smaller than body).
+                a[range].swiftUI.font = Font.system(.subheadline, design: .monospaced)
+                a[range].foregroundColor = p.code
+                a[range].backgroundColor = p.codeBackground
             } else if intent.contains(.stronglyEmphasized) {
-                a[run.range].foregroundColor = p.strong
+                a[range].foregroundColor = p.strong
             }
         }
         return a

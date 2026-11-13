@@ -38,9 +38,10 @@ struct SessionView: View {
                     Text(title).font(.headline).lineLimit(1)
                     if let s = session {
                         HStack(spacing: 4) {
-                            StateDot(state: s.state).scaleEffect(0.7)
+                            StateIcon(state: s.state).imageScale(.small)
                             Text(stateText(s.state))
-                            if s.isPersonal { Text("@").foregroundStyle(.pink) }
+                                .foregroundStyle(s.state.wantsAttention ? AnyShapeStyle(stateColor(s.state)) : AnyShapeStyle(p.dim))
+                            if s.isPersonal { Text("@").bold().foregroundStyle(.pink) }
                         }
                         .font(.caption2)
                         .foregroundStyle(p.dim)
@@ -87,7 +88,7 @@ struct SessionView: View {
         // only after the answer, so it comes from the tap or the hooks.
         let pendingQuestion = open == nil ? session?.prompt.flatMap { $0.isQuestion ? $0 : nil } : nil
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 10) {
+            LazyVStack(alignment: .leading, spacing: 4) {
                 if let from = m.continuedFrom {
                     Label("Continued from \(from.prefix(8)) after a /clear or a worktree fork", systemImage: "arrow.triangle.turn.up.right.circle")
                         .font(.caption)
@@ -130,7 +131,7 @@ struct SessionView: View {
                     Text("No messages yet.").foregroundStyle(p.dim).frame(maxWidth: .infinity)
                 }
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 16)
             .padding(.vertical, 10)
         }
         .defaultScrollAnchor(.bottom)
@@ -185,29 +186,43 @@ struct SessionView: View {
                 .disabled(resuming)
             } else {
                 HStack(alignment: .bottom, spacing: 8) {
-                    TextField("Message", text: $draft)
-                        .textFieldStyle(.roundedBorder)
-                        .submitLabel(.send)
-                        .focused($focused)
-                        .onSubmit { Task { await send(m) } }
                     if session?.state == .thinking {
                         Button { Task { await m.interrupt() } } label: {
-                            Image(systemName: "stop.circle.fill").font(.title2)
+                            Image(systemName: "stop.circle.fill")
+                                .font(.title)
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(.white, .red)
                         }
-                        .tint(.red)
                         .accessibilityLabel("Interrupt")
                     }
-                    Button { Task { await send(m) } } label: {
-                        Image(systemName: "arrow.up.circle.fill").font(.title2)
+                    HStack(alignment: .bottom, spacing: 4) {
+                        TextField("Message Claude", text: $draft, axis: .vertical)
+                            .lineLimit(1 ... 6)
+                            .focused($focused)
+                            .padding(.vertical, 8)
+                            .padding(.leading, 14)
+                        Button { Task { await send(m) } } label: {
+                            Image(systemName: "arrow.up.circle.fill")
+                                .font(.title)
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(.white, canSend(m) ? Color.accentColor : Color.secondary.opacity(0.4))
+                        }
+                        .disabled(!canSend(m))
+                        .padding(3)
+                        .accessibilityLabel("Send")
                     }
-                    .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty || m.sending)
-                    .accessibilityLabel("Send")
+                    .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(.fill.tertiary))
+                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.separator, lineWidth: 0.5))
                 }
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(.bar)
+    }
+
+    private func canSend(_ m: SessionModel) -> Bool {
+        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !m.sending
     }
 
     private func send(_ m: SessionModel) async {

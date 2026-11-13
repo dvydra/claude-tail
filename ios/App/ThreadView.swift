@@ -20,17 +20,21 @@ struct ThreadView: View {
         List {
             if let d = detail {
                 Section {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 8) {
-                            Text(d.status).font(.caption.bold()).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 6) {
+                            Chip(text: d.status, color: d.status == "open" ? .blue : .secondary)
                             if d.needsYou == true {
-                                Text("needs you").font(.caption.bold()).foregroundStyle(.orange)
+                                Chip(text: "needs you", color: .orange, symbol: "hand.raised.fill")
                             }
                         }
                         if let w = d.waitingOn, !w.isEmpty {
-                            Text("Waiting on: ").bold() + Text(w)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Waiting on").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                                Text(w)
+                            }
                         }
                     }
+                    .padding(.vertical, 2)
                 }
                 ForEach(d.sections, id: \.title) { s in
                     Section(s.title) { MarkdownText(source: s.body) }
@@ -49,13 +53,14 @@ struct ThreadView: View {
                     Button {
                         Task { await openFresh() }
                     } label: {
-                        Label(opening ? "Opening…" : "Open fresh on the Mac", systemImage: "play.circle")
+                        Label(opening ? "Opening…" : "Start a fresh session on the Mac", systemImage: "play.circle.fill")
                     }
                     .disabled(opening)
                 }
             }
         }
         .listStyle(.insetGrouped)
+        .listSectionSpacing(.compact)
         .themed(app.palette)
         .navigationTitle(detail?.name ?? "Thread")
         .navigationBarTitleDisplayMode(.inline)

@@ -35,6 +35,7 @@ struct SessionListView: View {
             .onSubmit(of: .search) { Task { await runSearch() } }
             .onChange(of: query) { _, q in if q.isEmpty { results = nil; searchError = nil } }
             .listStyle(.insetGrouped)
+            .listSectionSpacing(.compact)
             .themed(model.palette)
             #if DEBUG
             .task {
@@ -120,10 +121,12 @@ struct SessionListView: View {
                 }
                 let layout = ListLayout(model.groups)
                 if !layout.live.isEmpty {
-                    Section("Live") {
+                    Section {
                         ForEach(layout.live) { l in
                             NavigationLink(value: Route.session(l.id)) { SessionRow(session: l.session, name: l.name, detail: l.detail) }
                         }
+                    } header: {
+                        LiveHeader(sessions: layout.live.map(\.session))
                     }
                 }
                 ForEach(layout.rest, id: \.self) { g in
@@ -140,7 +143,7 @@ struct SessionListView: View {
                             Button {
                                 Task { await openThread(t) }
                             } label: {
-                                Label(busy == t.slug ? "Opening…" : "Open fresh", systemImage: "play.circle")
+                                Label(busy == t.slug ? "Opening…" : "Start a fresh session", systemImage: "play.circle.fill")
                             }
                             .disabled(busy != nil)
                         }
@@ -149,13 +152,17 @@ struct SessionListView: View {
                             Button { path.append(.thread(t.slug)) } label: { GroupHeader(thread: t) }
                                 .buttonStyle(.plain)
                         } else {
-                            Text("No thread")
+                            Text("Not on a thread")
                         }
                     }
                 }
                 if model.groups.isEmpty, model.listError == nil {
-                    ContentUnavailableView(model.lastLoaded == nil ? "Loading…" : "No sessions",
-                                           systemImage: "terminal")
+                    if model.lastLoaded == nil {
+                        HStack { Spacer(); ProgressView(); Spacer() }.listRowBackground(Color.clear)
+                    } else {
+                        ContentUnavailableView("No sessions", systemImage: "terminal",
+                                               description: Text("Nothing has run on the Mac in the last day."))
+                    }
                 }
     }
 
@@ -202,18 +209,38 @@ struct SessionListView: View {
     }
 }
 
-/// A thread's section header: just its name. Tapping it opens the thread page,
-/// where the whole thread.md is shown rather than a cut-off line here.
+/// The Live header: a count, and how many are waiting on you.
+struct LiveHeader: View {
+    let sessions: [Session]
+    var body: some View {
+        let waiting = sessions.filter { $0.state.wantsAttention }.count
+        HStack(spacing: 6) {
+            Text("Live")
+            Text("\(sessions.count)").foregroundStyle(.secondary).monospacedDigit()
+            if waiting > 0 {
+                Spacer()
+                Label("\(waiting) waiting", systemImage: "hand.raised.fill")
+                    .foregroundStyle(.orange)
+                    .textCase(nil)
+            }
+        }
+    }
+}
+
+/// A thread's section header: its name, and a badge when it's waiting on you.
+/// Tapping it opens the thread page, where the whole thread.md is shown.
 struct GroupHeader: View {
     let thread: ThreadInfo
     var body: some View {
         HStack(spacing: 6) {
-            Text(thread.name)
+            Text(thread.name).lineLimit(1)
             if thread.needsYou == true {
-                Text("needs you").font(.caption2.bold()).foregroundStyle(.orange)
+                Image(systemName: "hand.raised.fill")
+                    .foregroundStyle(.orange)
+                    .accessibilityLabel("needs you")
             }
-            Spacer()
-            Image(systemName: "chevron.right").font(.caption2)
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
         }
         .contentShape(Rectangle())
     }
@@ -224,71 +251,140 @@ struct SearchRow: View {
     let hit: SearchResults.Hit
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 4) {
-                Text(hit.title ?? String(hit.id.prefix(8))).lineLimit(2)
-                if hit.profile == "personal" { Text("@").bold().foregroundStyle(.pink) }
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(hit.title ?? String(hit.id.prefix(8))).font(.body).lineLimit(2)
+                if hit.profile == "personal" { PersonalMark() }
+                Spacer(minLength: 8)
+                AgoText(unix: hit.updated)
             }
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
                 if let r = hit.repo, !r.isEmpty { Text(r) }
-                Text(Date(timeIntervalSince1970: TimeInterval(hit.updated)), style: .relative)
                 if !hit.local { Text("· another machine") }
             }
-            .font(.caption)
+            .font(.footnote)
             .foregroundStyle(.secondary)
             .lineLimit(1)
         }
     }
 }
 
+/// A session in the list. Line one: what it is and when it last moved. Line
+/// two (live rows on a thread): the session's own latest title. Last line:
+/// state, folder, branch.
 struct SessionRow: View {
     let session: Session
     let name: String
     /// The session's own title under a thread's name; nil when `name` is it.
     var detail: String? = nil
+    @Environment(\.palette) private var p
+
+    private var faded: Bool { !session.running }
+
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            StateDot(state: session.state).padding(.top, 5)
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            StateIcon(state: session.state)
+                .font(.body)
+                .frame(width: 20)
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 4) {
-                    Text(name).font(.body.weight(.medium)).lineLimit(1)
-                    if session.isPersonal { Text("@").font(.body.bold()).foregroundStyle(.pink) }
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(name)
+                        .font(.body.weight(session.running ? .semibold : .regular))
+                        .foregroundStyle(faded ? AnyShapeStyle(.secondary) : AnyShapeStyle(p.text))
+                        .lineLimit(1)
+                    if session.isPersonal { PersonalMark() }
+                    Spacer(minLength: 8)
+                    AgoText(unix: session.updated)
                 }
                 if let detail {
                     Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }
-                HStack(spacing: 6) {
-                    Text(stateText(session.state))
-                    if let c = session.cwd { Text((c as NSString).lastPathComponent) }
-                    if let b = session.branch, !b.isEmpty { Text("⑂ \(b)").lineLimit(1) }
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+                MetaLine(session: session)
             }
-            Spacer()
-            Text(Date(timeIntervalSince1970: TimeInterval(session.updated)), style: .relative)
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-                .monospacedDigit()
         }
+        .padding(.vertical, 1)
+        .accessibilityElement(children: .combine)
     }
 }
 
-struct StateDot: View {
+/// state · folder · ⑂ branch, small. The state word takes the state's colour
+/// only when it asks for attention.
+struct MetaLine: View {
+    let session: Session
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(stateText(session.state))
+                .foregroundStyle(session.state.wantsAttention ? AnyShapeStyle(stateColor(session.state)) : AnyShapeStyle(.secondary))
+                .fontWeight(session.state.wantsAttention ? .semibold : .regular)
+            if let c = session.cwd, !c.isEmpty {
+                Text("·")
+                Text((c as NSString).lastPathComponent)
+            }
+            if let b = session.branch, !b.isEmpty {
+                Text("·")
+                Text("\(Image(systemName: "arrow.triangle.branch")) \(b)")
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+    }
+}
+
+/// Relative time in the trailing column: "4m", "2h". Spoken in full.
+struct AgoText: View {
+    let unix: Int64
+    var body: some View {
+        Text(ShortTime.ago(unix))
+            .font(.footnote)
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+            .accessibilityLabel(ShortTime.spoken(unix))
+    }
+}
+
+/// The personal account's marker, the terminal's pink `@`.
+struct PersonalMark: View {
+    var body: some View {
+        Text("@").font(.subheadline.bold()).foregroundStyle(.pink).accessibilityLabel("personal account")
+    }
+}
+
+/// A session's state as an SF Symbol: the shape says it even without colour.
+struct StateIcon: View {
     let state: SessionState
     var body: some View {
-        Circle().fill(stateColor(state)).frame(width: 10, height: 10)
+        Image(systemName: stateSymbol(state))
+            .symbolRenderingMode(.monochrome)
+            .foregroundStyle(stateColor(state))
+            .symbolEffect(.variableColor.iterative, options: .repeating, isActive: state == .thinking)
+            .accessibilityLabel(stateText(state))
+    }
+}
+
+extension SessionState {
+    /// Needs you or failed: the two worth a glance from across the room.
+    var wantsAttention: Bool { self == .needsYou || self == .error }
+}
+
+func stateSymbol(_ s: SessionState) -> String {
+    switch s {
+    case .thinking: "ellipsis.circle.fill"
+    case .needsYou: "hand.raised.circle.fill"
+    case .done: "checkmark.circle.fill"
+    case .error: "exclamationmark.octagon.fill"
+    case .idle: "circle"
+    case .exited, .unknown: "moon.zzz"
     }
 }
 
 func stateColor(_ s: SessionState) -> Color {
     switch s {
-    case .thinking: .gray
+    case .thinking: .blue
     case .needsYou: .orange
     case .done: .green
     case .error: .red
-    case .idle: .primary.opacity(0.6)
-    case .exited, .unknown: .secondary.opacity(0.4)
+    case .idle: .secondary
+    case .exited, .unknown: Color.secondary.opacity(0.6)
     }
 }
 
