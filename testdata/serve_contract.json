@@ -2,6 +2,31 @@
   "continued": {
     "id": "aaaaaaaa-0000-0000-0000-000000000003"
   },
+  "info": {
+    "id": "aaaaaaaa-0000-0000-0000-000000000001",
+    "title": "repo-1",
+    "cwd": "/Users/x/src/repo",
+    "repo": "x/repo",
+    "branch": "main",
+    "path": "/Users/x/.claude/projects/-Users-x-src-repo/aaaaaaaa-0000-0000-0000-000000000001.jsonl",
+    "started": 1799996400,
+    "updated": 1799999995,
+    "messages": 42,
+    "model": "claude-opus-5-5",
+    "tokens": {
+      "input": 1200,
+      "output": 3400,
+      "cacheRead": 560000,
+      "cacheWrite": 21000
+    },
+    "links": [
+      {
+        "kind": "PR",
+        "label": "x/repo #12",
+        "url": "https://github.com/x/repo/pull/12"
+      }
+    ]
+  },
   "prompts": [
     {
       "kind": "permission",
@@ -175,6 +200,25 @@
       }
     ]
   },
+  "search": {
+    "hits": [
+      {
+        "id": "aaaaaaaa-0000-0000-0000-000000000001",
+        "title": "we said fire socks",
+        "repo": "x/repo",
+        "updated": 1799999940,
+        "local": true
+      },
+      {
+        "id": "aaaaaaaa-0000-0000-0000-000000000004",
+        "title": "elsewhere",
+        "updated": 1799913600,
+        "profile": "personal",
+        "local": false
+      }
+    ],
+    "query": "fire socks"
+  },
   "sessions": {
     "generatedAt": 1800000000,
     "groups": [
@@ -216,6 +260,15 @@
         ]
       }
     ]
+  },
+  "summary": {
+    "headline": "Shipped the phone app",
+    "summary": "Built it.",
+    "keyPoints": [
+      "read API",
+      "write API"
+    ],
+    "outcome": "Merged."
   },
   "thread": {
     "slug": "phone",

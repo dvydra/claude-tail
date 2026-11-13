@@ -92,6 +92,13 @@ type server struct {
 	foldAt   time.Time
 	foldList []apiFolder
 
+	// finding (serve_info.go)
+	search    func(query string, localOnly bool) []apiSearchHit
+	summarize func(path string) (aiSummary, error)
+	sums      summaryCache
+	repoMu    sync.Mutex
+	repoCache map[string]string
+
 	// write side (serve_write.go)
 	launchMu  sync.Mutex
 	paneOf    func(pid int) string
@@ -142,6 +149,8 @@ func newServer(home, secret string, getenv func(string) string) *server {
 		return out
 	}
 	s.pathOf = func(id string) string { return serveTranscriptPath(home, id) }
+	s.search = func(q string, local bool) []apiSearchHit { return searchHits(home, q, local, s.now().Unix()) }
+	s.summarize = func(path string) (aiSummary, error) { return aiSummarize(transcriptText(path, home)) }
 	s.paneOf = func(pid int) string { return servePaneOf(pid) }
 	s.newID = newSessionID
 	s.self = selfPath
@@ -170,6 +179,9 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /v1/sessions", s.sessions)
 	mux.HandleFunc("GET /v1/sessions/{id}/records", s.records)
 	mux.HandleFunc("GET /v1/sessions/{id}/stream", s.stream)
+	mux.HandleFunc("GET /v1/sessions/{id}/info", s.info)
+	mux.HandleFunc("GET /v1/sessions/{id}/summary", s.summary)
+	mux.HandleFunc("GET /v1/search", s.searchHandler)
 	mux.HandleFunc("GET /v1/folders", s.listFolders)
 	mux.HandleFunc("GET /v1/threads/{slug}", s.threadDetail)
 	mux.HandleFunc("POST /v1/sessions/{id}/send", s.send)

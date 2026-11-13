@@ -306,6 +306,15 @@ func TestServeContract(t *testing.T) {
 				Questions: []apiQuestion{{Header: "Ship", Question: "Merge now?", Options: []string{"Yes", "No"}}}},
 		},
 		"continued": streamContinued{ID: "aaaaaaaa-0000-0000-0000-000000000003"},
+		"info": apiSessionInfo{ID: testSID, Title: "repo-1", Cwd: "/Users/x/src/repo", Repo: "x/repo", Branch: "main",
+			Path: "/Users/x/.claude/projects/-Users-x-src-repo/" + testSID + ".jsonl", Started: now - 3600, Updated: now - 5,
+			Messages: 42, Model: "claude-opus-5-5", Tokens: apiTokens{Input: 1200, Output: 3400, CacheRead: 560000, CacheWrite: 21000},
+			Links: []apiLink{{Kind: "PR", Label: "x/repo #12", URL: "https://github.com/x/repo/pull/12"}}},
+		"summary": aiSummary{Headline: "Shipped the phone app", Summary: "Built it.", KeyPoints: []string{"read API", "write API"}, Outcome: "Merged."},
+		"search": map[string]any{"query": "fire socks", "hits": []apiSearchHit{
+			{ID: testSID, Title: "we said fire socks", Repo: "x/repo", Updated: now - 60, Local: true},
+			{ID: "aaaaaaaa-0000-0000-0000-000000000004", Title: "elsewhere", Updated: now - 86400, Profile: "personal"},
+		}},
 	}, "", "  ")
 	got = append(got, '\n')
 	golden := "testdata/serve_contract.json"

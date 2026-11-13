@@ -11,6 +11,24 @@ struct ContractTests {
         var thread: ThreadDetail
         var prompts: [Prompt]
         var continued: Continued
+        var info: SessionInfo
+        var summary: AISummary
+        var search: SearchResults
+    }
+
+    @Test func findingDecodes() throws {
+        let c = try Self.load()
+        #expect(c.info.model == "claude-opus-5-5" && c.info.tokens.output == 3400 && c.info.links.first?.kind == "PR")
+        #expect(c.summary.keyPoints == ["read API", "write API"])
+        #expect(c.search.hits.map(\.local) == [true, false])
+        #expect(c.search.hits.last?.profile == "personal")
+    }
+
+    @Test func compactCounts() {
+        #expect(compactCount(950) == "950")
+        #expect(compactCount(1200) == "1.2k")
+        #expect(compactCount(300_000) == "300k")
+        #expect(compactCount(1_234_567) == "1.2m")
     }
 
     @Test func promptsAndContinuedDecode() throws {

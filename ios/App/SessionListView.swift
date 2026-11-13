@@ -13,10 +13,98 @@ struct SessionListView: View {
     @State private var showNew = false
     @State private var actionError: String?
     @State private var busy: String?
+    // Search: what was said, across every session (the terminal's --search).
+    @State private var query = ""
+    @State private var results: SearchResults?
+    @State private var searching = false
+    @State private var searchError: String?
+
+    private var showingSearch: Bool { !query.isEmpty && (results != nil || searching || searchError != nil) }
 
     var body: some View {
         NavigationStack(path: $path) {
             List {
+                if showingSearch {
+                    searchSection
+                } else {
+                    sessions
+                }
+            }
+            .searchable(text: $query, prompt: "Search what was said")
+            .onSubmit(of: .search) { Task { await runSearch() } }
+            .onChange(of: query) { _, q in if q.isEmpty { results = nil; searchError = nil } }
+            .listStyle(.insetGrouped)
+            .themed(model.palette)
+            #if DEBUG
+            .task {
+                let env = ProcessInfo.processInfo.environment
+                if path.isEmpty, let id = env["TAIL_DEV_OPEN"] { path.append(.session(id)) }
+                if path.isEmpty, let slug = env["TAIL_DEV_THREAD"] { path.append(.thread(slug)) }
+                if let q = env["TAIL_DEV_SEARCH"], query.isEmpty { query = q; await runSearch() }
+            }
+            #endif
+            .navigationTitle("Sessions")
+            .refreshable { await model.refresh() }
+            .navigationDestination(for: Route.self) { r in
+                switch r {
+                case let .session(id): SessionView(id: id)
+                case let .thread(slug): ThreadView(slug: slug) { id in path.append(.session(id)) }
+                }
+            }
+            .toolbar { toolbar }
+            .sheet(isPresented: $showNew) {
+                NewSessionView { id in
+                    showNew = false
+                    if let id { path.append(.session(id)) }
+                }
+            }
+            .alert("Couldn't do that", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
+                Button("OK") { actionError = nil }
+            } message: { Text(actionError ?? "") }
+        }
+    }
+
+    @ViewBuilder
+    private var searchSection: some View {
+        Section {
+            if searching {
+                HStack(spacing: 8) { ProgressView(); Text("Searching transcripts and Entire…").foregroundStyle(.secondary) }
+            } else if let e = searchError {
+                Text(e).foregroundStyle(.red)
+            } else if let r = results, r.hits.isEmpty {
+                Text("Nothing matched \"\(r.query)\".").foregroundStyle(.secondary)
+            }
+            ForEach(results?.hits ?? []) { h in
+                if h.local {
+                    NavigationLink(value: Route.session(h.id)) { SearchRow(hit: h) }
+                } else {
+                    SearchRow(hit: h).opacity(0.55)
+                }
+            }
+        } header: {
+            if let r = results, !searching { Text("\(r.hits.count) results, best match first") }
+        } footer: {
+            if results?.hits.contains(where: { !$0.local }) == true {
+                Text("Dimmed results are sessions on another machine: Entire knows them, this Mac has no transcript to open.")
+            }
+        }
+    }
+
+    private func runSearch() async {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return }
+        searching = true
+        searchError = nil
+        defer { searching = false }
+        do {
+            results = try await model.api.search(q)
+        } catch {
+            searchError = error.localizedDescription
+        }
+    }
+
+    @ViewBuilder
+    private var sessions: some View {
                 if let e = model.listError {
                     Section { Label(e, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
                 }
@@ -59,49 +147,23 @@ struct SessionListView: View {
                     ContentUnavailableView(model.lastLoaded == nil ? "Loading…" : "No sessions",
                                            systemImage: "terminal")
                 }
-            }
-            .listStyle(.insetGrouped)
-            .themed(model.palette)
-            #if DEBUG
-            .task {
-                let env = ProcessInfo.processInfo.environment
-                if path.isEmpty, let id = env["TAIL_DEV_OPEN"] { path.append(.session(id)) }
-                if path.isEmpty, let slug = env["TAIL_DEV_THREAD"] { path.append(.thread(slug)) }
-            }
-            #endif
-            .navigationTitle("Sessions")
-            .refreshable { await model.refresh() }
-            .navigationDestination(for: Route.self) { r in
-                switch r {
-                case let .session(id): SessionView(id: id)
-                case let .thread(slug): ThreadView(slug: slug) { id in path.append(.session(id)) }
+    }
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button { showNew = true } label: { Image(systemName: "plus") }
+        }
+        ToolbarItem(placement: .topBarLeading) {
+            Menu {
+                // The terminal's themes, generated from themes/.
+                Picker("Theme", selection: Bindable(model).themeID) {
+                    Text("System").tag("system")
+                    ForEach(TailTheme.bundled) { t in Text(t.name).tag(t.id) }
                 }
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showNew = true } label: { Image(systemName: "plus") }
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        // The terminal's themes, generated from themes/.
-                        Picker("Theme", selection: Bindable(model).themeID) {
-                            Text("System").tag("system")
-                            ForEach(TailTheme.bundled) { t in Text(t.name).tag(t.id) }
-                        }
-                        .pickerStyle(.menu)
-                        Button("Sign out", role: .destructive) { Task { await model.signOut() } }
-                    } label: { Image(systemName: "person.crop.circle") }
-                }
-            }
-            .sheet(isPresented: $showNew) {
-                NewSessionView { id in
-                    showNew = false
-                    if let id { path.append(.session(id)) }
-                }
-            }
-            .alert("Couldn't do that", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
-                Button("OK") { actionError = nil }
-            } message: { Text(actionError ?? "") }
+                .pickerStyle(.menu)
+                Button("Sign out", role: .destructive) { Task { await model.signOut() } }
+            } label: { Image(systemName: "person.crop.circle") }
         }
     }
 
@@ -140,6 +202,27 @@ struct GroupHeader: View {
             Image(systemName: "chevron.right").font(.caption2)
         }
         .contentShape(Rectangle())
+    }
+}
+
+/// One search result: what matched, where, and when.
+struct SearchRow: View {
+    let hit: SearchResults.Hit
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Text(hit.title ?? String(hit.id.prefix(8))).lineLimit(2)
+                if hit.profile == "personal" { Text("@").bold().foregroundStyle(.pink) }
+            }
+            HStack(spacing: 6) {
+                if let r = hit.repo, !r.isEmpty { Text(r) }
+                Text(Date(timeIntervalSince1970: TimeInterval(hit.updated)), style: .relative)
+                if !hit.local { Text("· another machine") }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        }
     }
 }
 

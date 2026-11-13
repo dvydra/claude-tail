@@ -50,6 +50,21 @@ public final class APIClient: Sendable {
         return r.folders
     }
 
+    public func info(_ id: String) async throws -> SessionInfo {
+        try await get("v1/sessions/\(id)/info")
+    }
+
+    /// The on-device summary. Fails with a 503 where the Mac has no `fm`.
+    public func summary(_ id: String) async throws -> AISummary {
+        try await get("v1/sessions/\(id)/summary")
+    }
+
+    public func search(_ query: String, localOnly: Bool = false) async throws -> SearchResults {
+        var q = [URLQueryItem(name: "q", value: query)]
+        if localOnly { q.append(URLQueryItem(name: "local", value: "1")) }
+        return try await get("v1/search", query: q)
+    }
+
     public func thread(_ slug: String) async throws -> ThreadDetail {
         try await get("v1/threads/\(slug)")
     }

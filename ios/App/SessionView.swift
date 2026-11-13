@@ -9,6 +9,7 @@ struct SessionView: View {
     @State private var model: SessionModel?
     @State private var draft = ""
     @State private var resuming = false
+    @State private var showInfo = false
     @FocusState private var focused: Bool
 
     /// The session on screen now: the one opened, or what it continued into.
@@ -39,7 +40,12 @@ struct SessionView: View {
                     }
                 }
             }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { showInfo = true } label: { Image(systemName: "info.circle") }
+                    .accessibilityLabel("Session info")
+            }
         }
+        .sheet(isPresented: $showInfo) { InfoView(id: current) }
         .onAppear {
             if model == nil { model = SessionModel(id: id, api: app.api) }
             model?.start()
