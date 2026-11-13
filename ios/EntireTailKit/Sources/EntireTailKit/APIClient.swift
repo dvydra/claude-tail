@@ -50,6 +50,10 @@ public final class APIClient: Sendable {
         return r.folders
     }
 
+    public func thread(_ slug: String) async throws -> ThreadDetail {
+        try await get("v1/threads/\(slug)")
+    }
+
     public func records(_ id: String, before: Int64 = 0, limit: Int = 200) async throws -> RecordsPage {
         try await get("v1/sessions/\(id)/records", query: [
             URLQueryItem(name: "before", value: String(before)),

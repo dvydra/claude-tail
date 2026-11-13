@@ -288,9 +288,18 @@ func TestServeContract(t *testing.T) {
 		func(string) (tailFacts, int64) { return tailFacts{}, now - 5 },
 		func(string) bool { return false }, now)
 
+	detail := threadDetail(thread{
+		Meta: threadMeta{Slug: "phone", Name: "Phone companion", Status: threadOpen, NeedsYou: true, WaitingOn: "Daniel to try it"},
+		Sections: map[string]string{
+			"What it is":      "An iPhone app for Claude sessions.",
+			"Where it got to": "**M4** shipped as `7eb067ed`.\n\n- list\n- session screen",
+		},
+	})
+
 	got, _ := json.MarshalIndent(map[string]any{
 		"sessions": map[string]any{"groups": groups, "generatedAt": now},
 		"records":  map[string]any{"records": page, "before": before, "end": end},
+		"thread":   detail,
 	}, "", "  ")
 	got = append(got, '\n')
 	golden := "testdata/serve_contract.json"

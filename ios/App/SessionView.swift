@@ -11,17 +11,19 @@ struct SessionView: View {
     @FocusState private var focused: Bool
 
     private var session: Session? { app.session(id) }
+    /// Named as in the list: the thread's name when it's on one.
+    private var title: String { app.listed(id)?.name ?? String(id.prefix(8)) }
 
     var body: some View {
         Group {
             if let model { content(model) } else { ProgressView() }
         }
-        .navigationTitle(session?.label ?? String(id.prefix(8)))
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 0) {
-                    Text(session?.label ?? String(id.prefix(8))).font(.headline).lineLimit(1)
+                    Text(title).font(.headline).lineLimit(1)
                     if let s = session {
                         HStack(spacing: 4) {
                             StateDot(state: s.state).scaleEffect(0.7)

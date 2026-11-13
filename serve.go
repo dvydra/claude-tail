@@ -169,6 +169,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /v1/sessions/{id}/records", s.records)
 	mux.HandleFunc("GET /v1/sessions/{id}/stream", s.stream)
 	mux.HandleFunc("GET /v1/folders", s.listFolders)
+	mux.HandleFunc("GET /v1/threads/{slug}", s.threadDetail)
 	mux.HandleFunc("POST /v1/sessions/{id}/send", s.send)
 	mux.HandleFunc("POST /v1/sessions/{id}/answer", s.answer)
 	mux.HandleFunc("POST /v1/sessions/{id}/interrupt", s.interrupt)
@@ -222,6 +223,24 @@ func (s *server) folderList() []apiFolder {
 		return []apiFolder{}
 	}
 	return s.foldList
+}
+
+// threadDetail is one thread in full, for the app's thread page. Closed
+// threads aren't served: the app never lists them.
+func (s *server) threadDetail(w http.ResponseWriter, r *http.Request) {
+	slug := r.PathValue("slug")
+	if validThreadSlug(slug) != nil {
+		fail(w, httpError{http.StatusBadRequest, "bad thread slug"})
+		return
+	}
+	threads, _ := s.threads()
+	for _, t := range threads {
+		if t.Meta.Slug == slug && t.Meta.Status != threadClosed {
+			writeJSON(w, threadDetail(t))
+			return
+		}
+	}
+	fail(w, httpError{http.StatusNotFound, "no open thread by that name"})
 }
 
 func (s *server) listFolders(w http.ResponseWriter, _ *http.Request) {

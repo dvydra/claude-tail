@@ -193,6 +193,36 @@ func sessionStateFor(running, busy bool, f tailFacts, pending bool) sessionState
 	return stateIdle
 }
 
+// apiThreadSection is one `## ` section of thread.md, its markdown body whole.
+type apiThreadSection struct {
+	Title string `json:"title"`
+	Body  string `json:"body"`
+}
+
+// apiThreadDetail is a whole thread for the app's thread page. The list only
+// carries a one-line `next`; this is everything, for reading.
+type apiThreadDetail struct {
+	Slug      string             `json:"slug"`
+	Name      string             `json:"name"`
+	Status    threadStatus       `json:"status"`
+	NeedsYou  bool               `json:"needsYou,omitempty"`
+	WaitingOn string             `json:"waitingOn,omitempty"`
+	Sections  []apiThreadSection `json:"sections"`
+}
+
+// threadDetail lays a thread out in thread.md's section order, leaving out
+// sections with nothing in them.
+func threadDetail(t thread) apiThreadDetail {
+	d := apiThreadDetail{Slug: t.Meta.Slug, Name: threadDisplayName(t), Status: t.Meta.Status,
+		NeedsYou: t.Meta.NeedsYou, WaitingOn: t.Meta.WaitingOn, Sections: []apiThreadSection{}}
+	for _, title := range threadSections {
+		if body := strings.TrimSpace(t.Sections[title]); body != "" {
+			d.Sections = append(d.Sections, apiThreadSection{Title: title, Body: body})
+		}
+	}
+	return d
+}
+
 // threadNext is the first non-empty line of where the thread got to.
 func threadNext(t thread) string {
 	for _, l := range strings.Split(t.Sections["Where it got to"], "\n") {
@@ -216,6 +246,15 @@ func buildSessionGroups(live []liveSession, recent []treeSession, threads []thre
 
 	var sessions []apiSession
 	seen := map[string]bool{}
+	// A running session is named the way the tree names it (summary, AI title,
+	// prompt). The registry's Name is Claude Code's derived "claude-tail-5b",
+	// kept only for a session the tree hasn't titled.
+	treeTitle := map[string]string{}
+	for _, r := range recent {
+		if r.Agent == AgentClaude && r.Snippet != "" {
+			treeTitle[r.ID] = r.Snippet
+		}
+	}
 	for _, l := range live {
 		if l.Agent != "" && l.Agent != AgentClaude {
 			continue
@@ -226,7 +265,7 @@ func buildSessionGroups(live []liveSession, recent []treeSession, threads []thre
 		}
 		seen[l.SessionID] = true
 		sessions = append(sessions, apiSession{
-			ID: l.SessionID, Agent: AgentClaude, Title: l.Name, Cwd: l.Cwd, Branch: l.Branch, Profile: l.Profile,
+			ID: l.SessionID, Agent: AgentClaude, Title: firstNonEmpty(treeTitle[l.SessionID], l.Name), Cwd: l.Cwd, Branch: l.Branch, Profile: l.Profile,
 			Running: true, PID: l.PID, State: sessionStateFor(true, l.Busy(), f, pending(l.SessionID)),
 			Updated: mtime, Thread: reg[registryKey(string(AgentClaude), l.SessionID)],
 		})

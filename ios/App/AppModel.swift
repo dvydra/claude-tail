@@ -55,10 +55,10 @@ final class AppModel {
 
     // MARK: list
 
-    func session(_ id: String) -> Session? {
-        for g in groups { if let s = g.sessions.first(where: { $0.id == id }) { return s } }
-        return nil
-    }
+    func session(_ id: String) -> Session? { listed(id)?.session }
+
+    /// The session with its thread, for naming it the way the list does.
+    func listed(_ id: String) -> ListedSession? { ListLayout.find(id, in: groups) }
 
     func refresh() async {
         guard signedIn else { return }

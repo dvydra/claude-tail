@@ -8,6 +8,14 @@ struct ContractTests {
     struct Contract: Decodable {
         var records: RecordsPage
         var sessions: SessionsResponse
+        var thread: ThreadDetail
+    }
+
+    @Test func threadDecodes() throws {
+        let t = try Self.load().thread
+        #expect(t.slug == "phone" && t.needsYou == true && t.waitingOn == "Daniel to try it")
+        #expect(t.sections.map(\.title) == ["What it is", "Where it got to"])
+        #expect(t.sections[1].body.contains("- session screen"))
     }
 
     static func load() throws -> Contract {

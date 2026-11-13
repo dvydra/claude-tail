@@ -117,6 +117,22 @@ public struct ThreadInfo: Codable, Hashable, Sendable {
     public var next: String?
 }
 
+/// A thread in full (GET /v1/threads/{slug}): its thread.md sections as
+/// markdown, in file order, empty ones left out.
+public struct ThreadDetail: Codable, Hashable, Sendable {
+    public struct Section: Codable, Hashable, Sendable {
+        public var title: String
+        public var body: String
+    }
+
+    public var slug: String
+    public var name: String
+    public var status: String
+    public var needsYou: Bool?
+    public var waitingOn: String?
+    public var sections: [Section]
+}
+
 public struct SessionGroup: Codable, Hashable, Sendable {
     public var thread: ThreadInfo?
     public var sessions: [Session]

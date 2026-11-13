@@ -1,9 +1,15 @@
 import EntireTailKit
 import SwiftUI
 
+/// Where the navigation stack can go.
+enum Route: Hashable {
+    case session(String)
+    case thread(String)
+}
+
 struct SessionListView: View {
     @Environment(AppModel.self) private var model
-    @State private var path: [String] = []
+    @State private var path: [Route] = []
     @State private var showNew = false
     @State private var actionError: String?
     @State private var busy: String?
@@ -14,10 +20,18 @@ struct SessionListView: View {
                 if let e = model.listError {
                     Section { Label(e, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
                 }
-                ForEach(model.groups, id: \.self) { g in
+                let layout = ListLayout(model.groups)
+                if !layout.live.isEmpty {
+                    Section("Live") {
+                        ForEach(layout.live) { l in
+                            NavigationLink(value: Route.session(l.id)) { SessionRow(session: l.session, name: l.name, detail: l.detail) }
+                        }
+                    }
+                }
+                ForEach(layout.rest, id: \.self) { g in
                     Section {
                         ForEach(g.sessions) { s in
-                            NavigationLink(value: s.id) { SessionRow(session: s) }
+                            NavigationLink(value: Route.session(s.id)) { SessionRow(session: s, name: s.label) }
                                 .swipeActions(edge: .trailing) {
                                     if !s.running {
                                         Button("Resume") { Task { await resume(s) } }.tint(.blue)
@@ -33,7 +47,12 @@ struct SessionListView: View {
                             .disabled(busy != nil)
                         }
                     } header: {
-                        GroupHeader(thread: g.thread)
+                        if let t = g.thread {
+                            Button { path.append(.thread(t.slug)) } label: { GroupHeader(thread: t) }
+                                .buttonStyle(.plain)
+                        } else {
+                            Text("No thread")
+                        }
                     }
                 }
                 if model.groups.isEmpty, model.listError == nil {
@@ -44,12 +63,19 @@ struct SessionListView: View {
             .listStyle(.insetGrouped)
             #if DEBUG
             .task {
-                if let id = ProcessInfo.processInfo.environment["TAIL_DEV_OPEN"], path.isEmpty { path.append(id) }
+                let env = ProcessInfo.processInfo.environment
+                if path.isEmpty, let id = env["TAIL_DEV_OPEN"] { path.append(.session(id)) }
+                if path.isEmpty, let slug = env["TAIL_DEV_THREAD"] { path.append(.thread(slug)) }
             }
             #endif
             .navigationTitle("Sessions")
             .refreshable { await model.refresh() }
-            .navigationDestination(for: String.self) { id in SessionView(id: id) }
+            .navigationDestination(for: Route.self) { r in
+                switch r {
+                case let .session(id): SessionView(id: id)
+                case let .thread(slug): ThreadView(slug: slug) { id in path.append(.session(id)) }
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showNew = true } label: { Image(systemName: "plus") }
@@ -63,7 +89,7 @@ struct SessionListView: View {
             .sheet(isPresented: $showNew) {
                 NewSessionView { id in
                     showNew = false
-                    if let id { path.append(id) }
+                    if let id { path.append(.session(id)) }
                 }
             }
             .alert("Couldn't do that", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
@@ -78,7 +104,7 @@ struct SessionListView: View {
         do {
             let r = try await model.api.resume(s.id)
             await model.refresh()
-            path.append((r.id?.isEmpty == false ? r.id : nil) ?? s.id)
+            path.append(.session((r.id?.isEmpty == false ? r.id : nil) ?? s.id))
         } catch { actionError = error.localizedDescription }
     }
 
@@ -88,41 +114,43 @@ struct SessionListView: View {
         do {
             let r = try await model.api.openThread(t.slug)
             await model.refresh()
-            if let id = r.id, !id.isEmpty { path.append(id) }
+            if let id = r.id, !id.isEmpty { path.append(.session(id)) }
         } catch { actionError = error.localizedDescription }
     }
 }
 
+/// A thread's section header: just its name. Tapping it opens the thread page,
+/// where the whole thread.md is shown rather than a cut-off line here.
 struct GroupHeader: View {
-    let thread: ThreadInfo?
+    let thread: ThreadInfo
     var body: some View {
-        if let t = thread {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(t.name)
-                    if t.needsYou == true {
-                        Text("needs you").font(.caption2.bold()).foregroundStyle(.orange)
-                    }
-                }
-                if let n = t.next, !n.isEmpty {
-                    Text(n).font(.caption).foregroundStyle(.secondary).textCase(nil).lineLimit(2)
-                }
+        HStack(spacing: 6) {
+            Text(thread.name)
+            if thread.needsYou == true {
+                Text("needs you").font(.caption2.bold()).foregroundStyle(.orange)
             }
-        } else {
-            Text("No thread")
+            Spacer()
+            Image(systemName: "chevron.right").font(.caption2)
         }
+        .contentShape(Rectangle())
     }
 }
 
 struct SessionRow: View {
     let session: Session
+    let name: String
+    /// The session's own title under a thread's name; nil when `name` is it.
+    var detail: String? = nil
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             StateDot(state: session.state).padding(.top, 5)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
-                    Text(session.label).font(.body.weight(.medium)).lineLimit(1)
+                    Text(name).font(.body.weight(.medium)).lineLimit(1)
                     if session.isPersonal { Text("@").font(.body.bold()).foregroundStyle(.pink) }
+                }
+                if let detail {
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }
                 HStack(spacing: 6) {
                     Text(stateText(session.state))

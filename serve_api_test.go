@@ -154,8 +154,8 @@ func TestServeBuildGroups(t *testing.T) {
 		{SessionID: "aaaaaaaa-0000-0000-0000-000000000002", PID: 12, Cwd: "/r/b", Status: "idle", Name: "b-2", Path: "/p/2.jsonl", Profile: "personal"},
 	}
 	recent := []treeSession{
-		// running already, must not appear twice
-		{Agent: AgentClaude, ID: "aaaaaaaa-0000-0000-0000-000000000001", Path: "/p/1.jsonl", Mtime: now - 10},
+		// running already, must not appear twice; its tree title names the live row
+		{Agent: AgentClaude, ID: "aaaaaaaa-0000-0000-0000-000000000001", Path: "/p/1.jsonl", Mtime: now - 10, Snippet: "wire the phone app"},
 		{Agent: AgentClaude, ID: "aaaaaaaa-0000-0000-0000-000000000003", Path: "/p/3.jsonl", Mtime: now - 3600, Snippet: "old work", cwd: "/r/c"},
 		// older than 24h: dropped
 		{Agent: AgentClaude, ID: "aaaaaaaa-0000-0000-0000-000000000004", Path: "/p/4.jsonl", Mtime: now - 90000},
@@ -188,6 +188,14 @@ func TestServeBuildGroups(t *testing.T) {
 	last := groups[len(groups)-1]
 	if last.Thread != nil || len(last.Sessions) != 1 || last.Sessions[0].ID != "aaaaaaaa-0000-0000-0000-000000000002" {
 		t.Errorf("last group = %+v, want the no-thread group holding session 2", last)
+	}
+	// A running session is called what the tree calls it, not Claude's derived
+	// registry name; with no tree title the registry name stays.
+	if got := groups[0].Sessions[0]; got.Title != "wire the phone app" {
+		t.Errorf("running session title = %q, want the tree's title", got.Title)
+	}
+	if got := last.Sessions[0]; got.Title != "b-2" {
+		t.Errorf("running session without a tree title = %q, want the registry name", got.Title)
 	}
 	if groups[0].Thread == nil || groups[0].Thread.Slug != "phone" {
 		t.Errorf("first group = %+v, want the thread with a running session", groups[0].Thread)

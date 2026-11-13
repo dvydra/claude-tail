@@ -189,5 +189,22 @@
         ]
       }
     ]
+  },
+  "thread": {
+    "slug": "phone",
+    "name": "Phone companion",
+    "status": "open",
+    "needsYou": true,
+    "waitingOn": "Daniel to try it",
+    "sections": [
+      {
+        "title": "What it is",
+        "body": "An iPhone app for Claude sessions."
+      },
+      {
+        "title": "Where it got to",
+        "body": "**M4** shipped as `7eb067ed`.\n\n- list\n- session screen"
+      }
+    ]
   }
 }
