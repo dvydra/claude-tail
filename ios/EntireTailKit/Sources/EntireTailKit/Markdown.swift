@@ -29,8 +29,11 @@ public enum Markdown {
             if !table.isEmpty { out.append(.table(table.joined(separator: "\n"))); table = [] }
         }
 
+        var prevQuote = false
         for raw in src.split(separator: "\n", omittingEmptySubsequences: false) {
             let line = String(raw)
+            let wasQuote = prevQuote
+            prevQuote = false
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if var f = fence {
                 if trimmed.hasPrefix(f.marker) && trimmed.allSatisfy({ String($0) == String(f.marker.first!) }) {
@@ -71,7 +74,14 @@ public enum Markdown {
             }
             if trimmed.hasPrefix(">") {
                 flushPara()
-                out.append(.quote(trimmed.dropFirst().trimmingCharacters(in: .whitespaces)))
+                let text = trimmed.dropFirst().trimmingCharacters(in: .whitespaces)
+                // Consecutive quote lines are one quote; a blank line ends it.
+                if wasQuote, case let .quote(prev)? = out.last {
+                    out[out.count - 1] = .quote(prev + "\n" + text)
+                } else {
+                    out.append(.quote(text))
+                }
+                prevQuote = true
                 continue
             }
             if let b = bullet(line) {

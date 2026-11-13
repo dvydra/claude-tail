@@ -94,6 +94,9 @@ public final class APIClient: Sendable {
         case records([Record], end: Int64)
         /// The transcript shrank; reload from scratch.
         case reset
+        /// The session carries on under a new id (a /clear or a worktree
+        /// fork). The stream ends after this.
+        case continued(String)
     }
 
     /// Follows a session from `offset`. Ends when the connection drops; the
@@ -133,6 +136,9 @@ public final class APIClient: Sendable {
             cont.yield(.records(recs, end: end))
         case "reset":
             cont.yield(.reset)
+        case "continued":
+            let c = try JSONDecoder().decode(Continued.self, from: Data(ev.data.utf8))
+            cont.yield(.continued(c.id))
         default:
             break
         }

@@ -9,6 +9,17 @@ struct ContractTests {
         var records: RecordsPage
         var sessions: SessionsResponse
         var thread: ThreadDetail
+        var prompts: [Prompt]
+        var continued: Continued
+    }
+
+    @Test func promptsAndContinuedDecode() throws {
+        let c = try Self.load()
+        let perm = try #require(c.prompts.first)
+        #expect(perm.isPermission && perm.tool == "Bash" && perm.detail == "go test ./...")
+        let q = try #require(c.prompts.last)
+        #expect(q.isQuestion && q.preamble == ["Tests pass. One thing first:"] && q.questions?.first?.options == ["Yes", "No"])
+        #expect(c.continued.id == "aaaaaaaa-0000-0000-0000-000000000003")
     }
 
     @Test func threadDecodes() throws {

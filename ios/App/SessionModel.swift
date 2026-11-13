@@ -6,7 +6,11 @@ import Observation
 /// controls.
 @MainActor @Observable
 final class SessionModel {
-    let id: String
+    /// The session being shown. Changes when it carries on under a new id
+    /// (a /clear or a worktree fork), so the screen follows the work.
+    private(set) var id: String
+    /// The id it carried on from, for the banner at the top.
+    private(set) var continuedFrom: String?
     @ObservationIgnored let api: APIClient
 
     var transcript = Transcript()
@@ -48,15 +52,22 @@ final class SessionModel {
                 }
                 status = nil
                 backoff = 1
-                for try await ev in api.stream(id, offset: transcript.end) {
+                streaming: for try await ev in api.stream(id, offset: transcript.end) {
                     switch ev {
                     case let .records(recs, end):
                         transcript.append(recs, upTo: end)
                         tick += 1
                     case .reset:
                         transcript = Transcript()
+                        break streaming
+                    case let .continued(next):
+                        // Follow it: start the new session from its beginning.
+                        continuedFrom = id
+                        id = next
+                        transcript = Transcript()
+                        backoff = 0
+                        break streaming
                     }
-                    if case .reset = ev { break }
                 }
             } catch is CancellationError {
                 return
@@ -66,8 +77,8 @@ final class SessionModel {
                 if Task.isCancelled { return }
                 status = "Reconnecting… (\(error.localizedDescription))"
             }
-            try? await Task.sleep(for: .seconds(backoff))
-            backoff = min(backoff * 2, 10)
+            if backoff > 0 { try? await Task.sleep(for: .seconds(backoff)) }
+            backoff = min(max(backoff, 0.5) * 2, 10)
         }
     }
 

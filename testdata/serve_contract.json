@@ -1,4 +1,31 @@
 {
+  "continued": {
+    "id": "aaaaaaaa-0000-0000-0000-000000000003"
+  },
+  "prompts": [
+    {
+      "kind": "permission",
+      "tool": "Bash",
+      "summary": "go test ./...",
+      "detail": "go test ./..."
+    },
+    {
+      "kind": "question",
+      "questions": [
+        {
+          "header": "Ship",
+          "question": "Merge now?",
+          "options": [
+            "Yes",
+            "No"
+          ]
+        }
+      ],
+      "preamble": [
+        "Tests pass. One thing first:"
+      ]
+    }
+  ],
   "records": {
     "before": 0,
     "end": 3218,

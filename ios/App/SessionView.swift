@@ -5,19 +5,23 @@ import UIKit
 struct SessionView: View {
     let id: String
     @Environment(AppModel.self) private var app
+    @Environment(\.palette) private var p
     @State private var model: SessionModel?
     @State private var draft = ""
     @State private var resuming = false
     @FocusState private var focused: Bool
 
-    private var session: Session? { app.session(id) }
+    /// The session on screen now: the one opened, or what it continued into.
+    private var current: String { model?.id ?? id }
+    private var session: Session? { app.session(current) }
     /// Named as in the list: the thread's name when it's on one.
-    private var title: String { app.listed(id)?.name ?? String(id.prefix(8)) }
+    private var title: String { app.listed(current)?.name ?? String(current.prefix(8)) }
 
     var body: some View {
         Group {
             if let model { content(model) } else { ProgressView() }
         }
+        .themed(p)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -31,7 +35,7 @@ struct SessionView: View {
                             if s.isPersonal { Text("@").foregroundStyle(.pink) }
                         }
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(p.dim)
                     }
                 }
             }
@@ -48,8 +52,16 @@ struct SessionView: View {
         let records = m.transcript.records
         let ids = m.transcript.ids
         let open = m.transcript.openQuestion
+        // A question the transcript doesn't hold yet: Claude writes its message
+        // only after the answer, so it comes from the tap or the hooks.
+        let pendingQuestion = open == nil ? session?.prompt.flatMap { $0.isQuestion ? $0 : nil } : nil
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
+                if let from = m.continuedFrom {
+                    Label("Continued from \(from.prefix(8)) after a /clear or a worktree fork", systemImage: "arrow.triangle.turn.up.right.circle")
+                        .font(.caption)
+                        .foregroundStyle(p.dim)
+                }
                 if m.transcript.hasOlder {
                     Button(m.loadingOlder ? "Loading…" : "Load earlier") { Task { await m.loadOlder() } }
                         .frame(maxWidth: .infinity)
@@ -64,11 +76,22 @@ struct SessionView: View {
                     .id(ids[i])
                     .contextMenu { copyMenu(m, index: i) }
                 }
+                if let q = pendingQuestion {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(Array((q.preamble ?? []).enumerated()), id: \.offset) { _, t in
+                            MarkdownText(source: t)
+                        }
+                        QuestionCard(questions: q.questions ?? [], answerable: session?.running == true) { n in
+                            Task { await m.answer(n) }
+                        }
+                    }
+                    .id("pending-question")
+                }
                 if let s = m.status {
-                    Text(s).font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                    Text(s).font(.footnote).foregroundStyle(p.dim).frame(maxWidth: .infinity)
                 }
                 if records.isEmpty, m.transcript.loaded {
-                    Text("No messages yet.").foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                    Text("No messages yet.").foregroundStyle(p.dim).frame(maxWidth: .infinity)
                 }
             }
             .padding(.horizontal, 14)
@@ -76,7 +99,7 @@ struct SessionView: View {
         }
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .bottom) { controls(m, open: open) }
+        .safeAreaInset(edge: .bottom) { controls(m, open: open, pendingQuestion: pendingQuestion) }
     }
 
     @ViewBuilder
@@ -105,13 +128,16 @@ struct SessionView: View {
     }
 
     @ViewBuilder
-    private func controls(_ m: SessionModel, open: Record?) -> some View {
+    private func controls(_ m: SessionModel, open: Record?, pendingQuestion: Prompt?) -> some View {
         VStack(spacing: 8) {
             if let e = m.lastError {
                 Text(e).font(.caption).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading)
             }
-            if let s = session, s.state == .needsYou, open == nil, s.running {
-                PermissionBar { n in Task { await m.answer(n) } }
+            // Waiting on you with no question card to answer: a permission
+            // prompt. The hooks tell us what it's for; without them the buttons
+            // are its usual three choices by number.
+            if let s = session, s.state == .needsYou, open == nil, pendingQuestion == nil, s.running {
+                PermissionBar(prompt: s.prompt.flatMap { $0.isPermission ? $0 : nil }) { n in Task { await m.answer(n) } }
             }
             if let s = session, !s.running {
                 Button {
@@ -158,7 +184,7 @@ struct SessionView: View {
         resuming = true
         defer { resuming = false }
         do {
-            _ = try await app.api.resume(id)
+            _ = try await app.api.resume(current)
             await app.refresh()
         } catch {
             model?.lastError = error.localizedDescription
@@ -166,13 +192,32 @@ struct SessionView: View {
     }
 }
 
-/// Claude Code's permission prompt is a numbered menu whose text the server
-/// doesn't carry, so the buttons are its usual three choices by number.
+/// Claude Code's permission prompt: what it wants to run, when the hooks say,
+/// and its three numbered choices.
 struct PermissionBar: View {
+    let prompt: Prompt?
     let onAnswer: (Int) -> Void
+    @State private var showAll = false
+    @Environment(\.palette) private var p
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Waiting on a permission prompt").font(.caption.bold()).foregroundStyle(.orange)
+            if let prompt {
+                Text("Allow \(prompt.tool ?? "this tool")?").font(.subheadline.bold()).foregroundStyle(.orange)
+                if let d = prompt.detail ?? prompt.summary, !d.isEmpty {
+                    ScrollView {
+                        Text(d).font(.caption.monospaced()).foregroundStyle(p.code)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                            .padding(8)
+                    }
+                    .frame(maxHeight: showAll ? 320 : 72)
+                    .background(p.codeBackground, in: RoundedRectangle(cornerRadius: 6))
+                    .onTapGesture { withAnimation(.snappy) { showAll.toggle() } }
+                }
+            } else {
+                Text("Waiting on a permission prompt").font(.caption.bold()).foregroundStyle(.orange)
+            }
             HStack {
                 Button("1 · Yes") { onAnswer(1) }.buttonStyle(.borderedProminent)
                 Button("2 · Always") { onAnswer(2) }.buttonStyle(.bordered)

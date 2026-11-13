@@ -61,6 +61,7 @@ struct SessionListView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .themed(model.palette)
             #if DEBUG
             .task {
                 let env = ProcessInfo.processInfo.environment
@@ -82,6 +83,12 @@ struct SessionListView: View {
                 }
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
+                        // The terminal's themes, generated from themes/.
+                        Picker("Theme", selection: Bindable(model).themeID) {
+                            Text("System").tag("system")
+                            ForEach(TailTheme.bundled) { t in Text(t.name).tag(t.id) }
+                        }
+                        .pickerStyle(.menu)
                         Button("Sign out", role: .destructive) { Task { await model.signOut() } }
                     } label: { Image(systemName: "person.crop.circle") }
                 }

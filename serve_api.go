@@ -42,6 +42,8 @@ type apiSession struct {
 	State   sessionState `json:"state"`
 	Updated int64        `json:"updated"` // unix seconds
 	Thread  string       `json:"thread,omitempty"`
+	// Prompt is what a running session waiting on the user is blocked on.
+	Prompt *apiPrompt `json:"prompt,omitempty"`
 }
 
 type apiThread struct {

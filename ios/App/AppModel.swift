@@ -10,6 +10,12 @@ final class AppModel {
     @ObservationIgnored private(set) var tokens: TokenStore!
     @ObservationIgnored private(set) var api: APIClient!
 
+    /// "system", or one of entire-tail's theme ids. Remembered on the phone.
+    var themeID: String = UserDefaults.standard.string(forKey: "theme") ?? "system" {
+        didSet { UserDefaults.standard.set(themeID, forKey: "theme") }
+    }
+    var palette: Palette { Palette(TailTheme.named(themeID)) }
+
     var signedIn = false
     var groups: [SessionGroup] = []
     var listError: String?

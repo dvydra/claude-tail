@@ -86,6 +86,27 @@ public enum SessionState: String, Codable, Sendable {
     }
 }
 
+/// What a session is blocked on, which the transcript doesn't hold yet: a
+/// permission request (from the pending hooks) or a question (from the API
+/// tap, with the text Claude wrote before asking, or from the hooks).
+public struct Prompt: Codable, Hashable, Sendable {
+    public var kind: String
+    public var tool: String?
+    public var summary: String?
+    public var detail: String?
+    public var questions: [Question]?
+    public var preamble: [String]?
+
+    public var isPermission: Bool { kind == "permission" }
+    public var isQuestion: Bool { kind == "question" }
+}
+
+/// The stream's `continued` event: the session this one carries on in after a
+/// /clear or a worktree fork.
+public struct Continued: Codable, Hashable, Sendable {
+    public var id: String
+}
+
 public struct Session: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     public var agent: String
@@ -98,6 +119,8 @@ public struct Session: Codable, Hashable, Identifiable, Sendable {
     public var state: SessionState
     public var updated: Int64
     public var thread: String?
+    /// What a running session waiting on you is blocked on.
+    public var prompt: Prompt?
 
     public var isPersonal: Bool { profile == "personal" }
 

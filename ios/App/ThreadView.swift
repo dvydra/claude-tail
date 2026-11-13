@@ -56,6 +56,7 @@ struct ThreadView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .themed(app.palette)
         .navigationTitle(detail?.name ?? "Thread")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }

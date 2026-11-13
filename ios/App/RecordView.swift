@@ -6,17 +6,12 @@ struct RecordView: View {
     /// True for the question card still waiting on an answer.
     let answerable: Bool
     let onAnswer: (Int) -> Void
+    @Environment(\.palette) private var p
 
     var body: some View {
         switch record.kind {
         case .user:
-            VStack(alignment: .leading, spacing: 4) {
-                Meta(label: "You", ts: record.ts)
-                MarkdownText(source: record.body ?? "")
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+            UserTurn(record: record)
         case .agent:
             VStack(alignment: .leading, spacing: 4) {
                 if record.isDone {
@@ -40,22 +35,63 @@ struct RecordView: View {
                 Text(record.summary ?? "").lineLimit(2).truncationMode(.middle)
             }
             .font(.caption.monospaced())
-            .foregroundStyle(.secondary)
+            .foregroundStyle(p.dim)
         case .toolResult:
             ToolResultView(result: record.result)
         case .taskNote:
             Text("⧗ " + (record.body ?? ""))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(p.dim)
         case .agentSpawn:
             Text("▸ agent: \(record.agentDesc ?? "")" + (record.agentType.map { " (\($0))" } ?? ""))
                 .font(.caption.monospaced())
-                .foregroundStyle(.purple)
+                .foregroundStyle(p.heading)
         case .question:
             QuestionCard(questions: record.questions ?? [], answerable: answerable, onAnswer: onAnswer)
         case .unknown:
             EmptyView()
         }
+    }
+}
+
+/// A message you sent. Long ones (usually pastes) fold to their first lines,
+/// as the terminal's `c` does; a tap shows the rest.
+struct UserTurn: View {
+    let record: Record
+    @State private var expanded = false
+    @Environment(\.palette) private var p
+
+    var body: some View {
+        let body = record.body ?? ""
+        let fold = Fold.fold(body)
+        VStack(alignment: .leading, spacing: 4) {
+            Meta(label: "You", ts: record.ts).foregroundStyle(p.user)
+            if let fold, !expanded {
+                MarkdownText(source: fold.shown)
+                Button {
+                    withAnimation(.snappy) { expanded = true }
+                } label: {
+                    Label("\(fold.hidden) more lines", systemImage: "chevron.down")
+                        .font(.caption.bold())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(p.user)
+            } else {
+                MarkdownText(source: body)
+                if fold != nil {
+                    Button {
+                        withAnimation(.snappy) { expanded = false }
+                    } label: {
+                        Label("Fold", systemImage: "chevron.up").font(.caption.bold())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(p.user)
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(p.user.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
     }
 }
 
@@ -68,13 +104,13 @@ struct Meta: View {
             if let ts { Text(ts.split(separator: " ").last.map(String.init) ?? ts) }
         }
         .font(.caption2)
-        .foregroundStyle(.secondary)
     }
 }
 
 struct ToolResultView: View {
     let result: ToolResult?
     @State private var open = false
+    @Environment(\.palette) private var p
 
     private var lines: [String] { result?.output ?? [] }
     private var title: String {
@@ -97,14 +133,14 @@ struct ToolResultView: View {
             }
             .buttonStyle(.plain)
             .font(.caption.monospaced())
-            .foregroundStyle(.secondary)
+            .foregroundStyle(p.dim)
             if open {
                 ScrollView(.horizontal) {
                     VStack(alignment: .leading, spacing: 0) {
                         if let diff = result?.diff, !diff.isEmpty {
                             ForEach(Array(diff.enumerated()), id: \.offset) { _, d in
                                 Text("\(d.num) \(d.sign) \(d.text)")
-                                    .foregroundStyle(d.sign == "+" ? .green : d.sign == "-" ? .red : .secondary)
+                                    .foregroundStyle(d.sign == "+" ? .green : d.sign == "-" ? .red : p.dim)
                             }
                         } else {
                             ForEach(Array(lines.enumerated()), id: \.offset) { _, l in Text(l) }
@@ -114,7 +150,7 @@ struct ToolResultView: View {
                     .textSelection(.enabled)
                     .padding(8)
                 }
-                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+                .background(p.codeBackground, in: RoundedRectangle(cornerRadius: 6))
             }
         }
         .padding(.leading, 14)
@@ -125,6 +161,7 @@ struct QuestionCard: View {
     let questions: [Question]
     let answerable: Bool
     let onAnswer: (Int) -> Void
+    @Environment(\.palette) private var p
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -143,25 +180,26 @@ struct QuestionCard: View {
                             }
                             .buttonStyle(.bordered)
                         } else {
-                            Text("\(i + 1). \(opt)").font(.callout).foregroundStyle(.secondary)
+                            Text("\(i + 1). \(opt)").font(.callout).foregroundStyle(p.dim)
                         }
                     }
                 }
             }
             if answerable, questions.count > 1 {
-                Text("Several questions: answer this one at the Mac.").font(.caption).foregroundStyle(.secondary)
+                Text("Several questions: answer this one at the Mac.").font(.caption).foregroundStyle(p.dim)
             }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(answerable ? Color.orange : Color.secondary.opacity(0.4), lineWidth: answerable ? 2 : 1))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(answerable ? Color.orange : p.dim.opacity(0.5), lineWidth: answerable ? 2 : 1))
     }
 }
 
 /// Renders a markdown body: blocks from EntireTailKit's splitter, inline
-/// styling from AttributedString.
+/// styling from AttributedString, coloured by the theme.
 struct MarkdownText: View {
     let source: String
+    @Environment(\.palette) private var p
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -170,6 +208,7 @@ struct MarkdownText: View {
             }
         }
         .textSelection(.enabled)
+        .tint(p.link)
     }
 
     @ViewBuilder
@@ -178,29 +217,92 @@ struct MarkdownText: View {
         case let .paragraph(t):
             Text(inline(t))
         case let .heading(level, t):
-            Text(inline(t)).font(level <= 1 ? .title3.bold() : level == 2 ? .headline : .subheadline.bold())
+            Text(inline(t))
+                .font(level <= 1 ? .title3.bold() : level == 2 ? .headline : .subheadline.bold())
+                .foregroundStyle(p.heading)
         case let .bullet(indent, marker, t):
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(marker).foregroundStyle(.secondary)
+                Text(marker).foregroundStyle(p.dim)
                 Text(inline(t))
             }
             .padding(.leading, CGFloat(indent) * 16)
         case let .quote(t):
             Text(inline(t))
-                .foregroundStyle(.secondary)
-                .padding(.leading, 8)
-                .overlay(alignment: .leading) { Rectangle().fill(.secondary).frame(width: 2) }
+                .foregroundStyle(p.quote)
+                .padding(.leading, 10)
+                .overlay(alignment: .leading) { Rectangle().fill(p.quote.opacity(0.6)).frame(width: 2) }
         case .rule:
             Divider()
-        case let .code(_, t), let .table(t):
-            ScrollView(.horizontal, showsIndicators: false) {
-                Text(t).font(.caption.monospaced()).padding(8)
+        case let .code(_, t):
+            codeBox(t)
+        case let .table(t):
+            if let table = MDTable.parse(t) {
+                TableView(table: table, inline: inline)
+            } else {
+                codeBox(t)
             }
-            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
         }
     }
 
+    private func codeBox(_ t: String) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            Text(t).font(.caption.monospaced()).foregroundStyle(p.code).padding(8)
+        }
+        .background(p.codeBackground, in: RoundedRectangle(cornerRadius: 6))
+    }
+
+    /// Inline markdown with the theme's colours on bold and code spans.
     private func inline(_ s: String) -> AttributedString {
-        (try? AttributedString(markdown: Markdown.escapeLoneTildes(s), options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
+        guard var a = try? AttributedString(markdown: Markdown.escapeLoneTildes(s),
+                                            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
+        else { return AttributedString(s) }
+        for run in a.runs {
+            guard let intent = run.inlinePresentationIntent else { continue }
+            if intent.contains(.code) {
+                a[run.range].foregroundColor = p.code
+                a[run.range].backgroundColor = p.codeBackground
+            } else if intent.contains(.stronglyEmphasized) {
+                a[run.range].foregroundColor = p.strong
+            }
+        }
+        return a
+    }
+}
+
+/// A markdown table as a grid, scrolling sideways when wider than the screen.
+struct TableView: View {
+    let table: MDTable
+    let inline: (String) -> AttributedString
+    @Environment(\.palette) private var p
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
+                GridRow {
+                    ForEach(Array(table.header.enumerated()), id: \.offset) { i, h in
+                        Text(inline(h)).bold().foregroundStyle(p.heading).gridColumnAlignment(align(i))
+                    }
+                }
+                Divider().gridCellUnsizedAxes(.horizontal)
+                ForEach(Array(table.rows.enumerated()), id: \.offset) { _, row in
+                    GridRow {
+                        ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                            Text(inline(cell)).frame(maxWidth: 260, alignment: .leading)
+                        }
+                    }
+                }
+            }
+            .font(.callout)
+            .padding(10)
+        }
+        .background(p.codeBackground.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func align(_ i: Int) -> HorizontalAlignment {
+        switch table.align[i] {
+        case .leading: .leading
+        case .center: .center
+        case .trailing: .trailing
+        }
     }
 }

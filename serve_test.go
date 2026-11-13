@@ -28,7 +28,7 @@ func testServer(t *testing.T, transcript string) (*server, *httptest.Server) {
 		live:    func() []liveSession { return []liveSession{{SessionID: testSID, PID: 1, Status: "idle", Path: transcript}} },
 		recent:  func(int64) []treeSession { return nil },
 		threads: func() ([]thread, map[string]string) { return nil, nil },
-		pending: func(string) bool { return false },
+		prompt:  func(string) *apiPrompt { return nil },
 		folders: func(int64) []apiFolder { return []apiFolder{{Name: "dvydra/claude-tail", Dir: "/r/ct", Updated: 1}} },
 		pathOf: func(id string) string {
 			if id == testSID {
@@ -300,6 +300,12 @@ func TestServeContract(t *testing.T) {
 		"sessions": map[string]any{"groups": groups, "generatedAt": now},
 		"records":  map[string]any{"records": page, "before": before, "end": end},
 		"thread":   detail,
+		"prompts": []*apiPrompt{
+			promptFromMarker(&pendingMarker{Kind: "permission", Payload: json.RawMessage(`{"tool_name":"Bash","tool_input":{"command":"go test ./..."}}`)}),
+			{Kind: "question", Preamble: []string{"Tests pass. One thing first:"},
+				Questions: []apiQuestion{{Header: "Ship", Question: "Merge now?", Options: []string{"Yes", "No"}}}},
+		},
+		"continued": streamContinued{ID: "aaaaaaaa-0000-0000-0000-000000000003"},
 	}, "", "  ")
 	got = append(got, '\n')
 	golden := "testdata/serve_contract.json"

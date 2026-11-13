@@ -17,6 +17,7 @@ struct EntireTailApp: App {
                 }
             }
             .environment(model)
+            .environment(\.palette, model.palette)
             .onChange(of: phase, initial: true) { _, p in
                 if p == .active, model.signedIn { model.startPolling() } else { model.stopPolling() }
             }

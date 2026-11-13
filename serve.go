@@ -82,7 +82,9 @@ type server struct {
 	live     func() []liveSession
 	recent   func(now int64) []treeSession
 	threads  func() ([]thread, map[string]string)
-	pending  func(id string) bool
+	// prompt is what a session is blocked on (a permission or a question), or
+	// nil. Its presence is also what makes a running session "needs you".
+	prompt   func(id string) *apiPrompt
 	folders  func(now int64) []apiFolder
 	pathOf   func(id string) string
 	poll     time.Duration
@@ -128,7 +130,7 @@ func newServer(home, secret string, getenv func(string) string) *server {
 		reg, _ := loadRegistry(root)
 		return loadThreads(root), reg.Sessions
 	}
-	s.pending = func(id string) bool { _, ok := readPendingMarker(home, id); return ok }
+	s.prompt = func(id string) *apiPrompt { return sessionPrompt(home, id, s.pathOf(id)) }
 	s.folders = func(now int64) []apiFolder {
 		var out []apiFolder
 		for _, f := range buildSessionTree(home, home, 30, now, false, false).Folders {
@@ -207,7 +209,19 @@ func (s *server) sessions(w http.ResponseWriter, _ *http.Request) {
 	now := s.now().Unix()
 	threads, reg := s.threads()
 	facts := func(path string) (tailFacts, int64) { return transcriptTailFacts(path, s.loc) }
-	groups := buildSessionGroups(s.live(), s.recent(now), threads, reg, facts, s.pending, now)
+	// One read per session per request: the state and the prompt use the same answer.
+	prompts := map[string]*apiPrompt{}
+	prompt := func(id string) *apiPrompt {
+		p, ok := prompts[id]
+		if !ok {
+			p = s.prompt(id)
+			prompts[id] = p
+		}
+		return p
+	}
+	groups := buildSessionGroups(s.live(), s.recent(now), threads, reg, facts,
+		func(id string) bool { return prompt(id) != nil }, now)
+	attachPrompts(groups, prompt)
 	writeJSON(w, map[string]any{"groups": groups, "generatedAt": now})
 }
 
@@ -334,8 +348,31 @@ func (s *server) stream(w http.ResponseWriter, r *http.Request) {
 	tick := time.NewTicker(s.poll)
 	defer tick.Stop()
 	lastWrite := time.Now()
+	follow := &streamFollow{id: r.PathValue("id")}
+	quiet := 0
 	for {
 		recs, end := s.cache.get(p)
+		if end == offset {
+			quiet++
+		} else {
+			quiet = 0
+		}
+		// Every few quiet ticks, see whether the session moved: a relocated
+		// file is streamed on from the same offset (same content prefix), a
+		// /clear or fork ends this stream with the id to follow. A registry
+		// read per tick would be wasted while records are flowing.
+		if quiet > 0 && quiet%4 == 0 {
+			if np := s.pathOf(follow.id); np != "" && np != p {
+				p = np
+				continue
+			}
+			if next := follow.check(p, s.live(), s.pathOf); next != "" {
+				data, _ := json.Marshal(streamContinued{ID: next})
+				fmt.Fprintf(w, "event: continued\ndata: %s\n\n", data)
+				fl.Flush()
+				return
+			}
+		}
 		switch {
 		case end < offset:
 			fmt.Fprintf(w, "event: reset\ndata: {}\n\n")
