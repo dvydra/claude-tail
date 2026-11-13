@@ -39,10 +39,10 @@
     "comparison_status": "available",
     "conflict_status": "clean",
     "gates": [
-      {"gate_key": "approvals", "gate_type": "approvals", "state": "evaluated", "status": "passed", "outcome": "passed", "value": {"approved": 1, "required": 1}},
-      {"gate_key": "base_checks", "gate_type": "base_checks", "state": "evaluated", "status": "passed", "outcome": "passed", "value": {"branch": "main", "checks": [{"name": "test", "status": "completed", "conclusion": "success"}]}},
-      {"gate_key": "checks", "gate_type": "checks", "state": "evaluated", "status": "passed", "outcome": "passed", "value": {"state": "success", "total_count": 2, "checks": [{"name": "test", "status": "completed", "conclusion": "success"}, {"name": "lint", "status": "completed", "conclusion": "success"}]}},
-      {"gate_key": "findings", "gate_type": "findings", "state": "evaluated", "status": "failed", "outcome": "failed", "value": null, "finding_count": 1},
+      {"gate_key": "approvals", "gate_type": "approvals", "blocking": true, "state": "evaluated", "status": "passed", "outcome": "passed", "value": {"approved": 1, "required": 1}},
+      {"gate_key": "base_checks", "gate_type": "base_checks", "blocking": true, "state": "evaluated", "status": "passed", "outcome": "passed", "value": {"branch": "main", "checks": [{"name": "test", "status": "completed", "conclusion": "success"}]}},
+      {"gate_key": "checks", "gate_type": "checks", "blocking": true, "state": "evaluated", "status": "passed", "outcome": "passed", "value": {"state": "success", "total_count": 2, "checks": [{"name": "test", "status": "completed", "conclusion": "success"}, {"name": "lint", "status": "completed", "conclusion": "success"}]}},
+      {"gate_key": "findings", "gate_type": "findings", "blocking": true, "rationale": "1 blocking finding", "state": "evaluated", "status": "failed", "outcome": "failed", "value": null, "finding_count": 1},
       {"gate_key": "up_to_date", "gate_type": "up_to_date", "state": "disabled", "status": "skipped", "outcome": null, "value": {"behind_by": 0}}
     ]
   }

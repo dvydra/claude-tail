@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -38,6 +39,8 @@ type trailGate struct {
 	Outcome   string // "passed", "failed", or "" while not finished
 	Last      string // the last finished outcome, carried across a rerun (settleGates)
 	Detail    string
+	Blocking  bool
+	Rationale string // the server's one-line reason, e.g. "main is green"
 }
 
 type trailAgent struct {
@@ -45,6 +48,7 @@ type trailAgent struct {
 	RunStatus     string // latest_run.status
 	Sev           trailSev
 	History       []trailSev // oldest first
+	Marks         []string   // one glyph per History entry: ✓ ✗ for yes/no, ⌄ – ⌃ for size, N for percent
 }
 
 type trailFinding struct {
@@ -67,6 +71,15 @@ type changeState struct {
 	BehindBy           int
 	Conflict           string
 	FetchedAt          time.Time
+
+	// The page header, from `trail show` (the project trail) and the change
+	// endpoint. Only shown in the g modal; trailEvents never reads them.
+	ProjectStatus, ProjectType, ProjectPriority string
+	ProjectAssignees                            int
+	ProjectBody                                 string // first lines of the description
+	Author                                      string
+	ActivityAt                                  time.Time
+	RepoID, Jurisdiction, ProjectID             string // for the modal's own sessions/activity calls
 }
 
 // Running reports whether an agent run or a gate is still working, which is
@@ -106,10 +119,16 @@ type trailShowJSON struct {
 			Project string `json:"project"`
 		} `json:"reference"`
 	} `json:"project"`
-	Number  int    `json:"number"`
-	Title   string `json:"title"`
-	URL     string `json:"url"`
-	Changes []struct {
+	ID        string   `json:"id"`
+	Number    int      `json:"number"`
+	Title     string   `json:"title"`
+	URL       string   `json:"url"`
+	Status    string   `json:"status"`
+	Type      string   `json:"type"`
+	Priority  string   `json:"priority"`
+	Body      string   `json:"body"`
+	Assignees []string `json:"assignees"`
+	Changes   []struct {
 		RepositoryID string `json:"repositoryId"`
 		Repository   string `json:"repository"`
 		Branch       string `json:"branch"`
@@ -121,17 +140,25 @@ type trailShowJSON struct {
 }
 
 type trailReading struct {
-	Bool *bool    `json:"boolean_value"`
-	Pct  *float64 `json:"percent_value"`
-	Size string   `json:"size_value"`
+	Bool *bool     `json:"boolean_value"`
+	Pct  *float64  `json:"percent_value"`
+	Size string    `json:"size_value"`
+	At   time.Time `json:"updated_at"`
 }
 
 type trailChangeJSON struct {
-	Title  string `json:"title"`
-	Branch string `json:"branch"`
-	Base   string `json:"base"`
-	Status string `json:"status"`
-	Agents []struct {
+	Author struct {
+		Login    string `json:"login"`
+		Identity struct {
+			DisplayName string `json:"display_name"`
+		} `json:"identity"`
+	} `json:"author"`
+	LastActivityAt time.Time `json:"last_activity_at"`
+	Title          string    `json:"title"`
+	Branch         string    `json:"branch"`
+	Base           string    `json:"base"`
+	Status         string    `json:"status"`
+	Agents         []struct {
 		Agent struct {
 			Name string `json:"name"`
 		} `json:"agent"`
@@ -150,12 +177,14 @@ type trailChangeJSON struct {
 		BehindBy  int    `json:"behind_by"`
 		Conflict  string `json:"conflict_status"`
 		Gates     []struct {
-			Key     string          `json:"gate_key"`
-			Type    string          `json:"gate_type"`
-			State   string          `json:"state"`
-			Status  string          `json:"status"`
-			Outcome *string         `json:"outcome"`
-			Value   json.RawMessage `json:"value"`
+			Key       string          `json:"gate_key"`
+			Type      string          `json:"gate_type"`
+			State     string          `json:"state"`
+			Status    string          `json:"status"`
+			Outcome   *string         `json:"outcome"`
+			Value     json.RawMessage `json:"value"`
+			Blocking  bool            `json:"blocking"`
+			Rationale string          `json:"rationale"`
 		} `json:"gates"`
 	} `json:"mergeability"`
 }
@@ -219,6 +248,49 @@ func agentVerdict(valueType, polarity string, r trailReading) (string, trailSev)
 	return "", trailSevNeutral
 }
 
+// agentReadingMark is the glyph inside a history square, as entire.com draws it: a
+// tick for a good yes/no reading and a cross for a bad one (so the polarity
+// decides, not the raw value: a code review answers "found problems?", and no
+// is the tick), chevrons down/up for small/large with a dash for medium, and
+// the number itself for a percent.
+func agentReadingMark(valueType, polarity string, r trailReading) string {
+	switch valueType {
+	case "boolean":
+		if r.Bool == nil {
+			return ""
+		}
+		if _, sev := agentVerdict(valueType, polarity, r); sev == trailSevGood {
+			return "✓"
+		}
+		return "✗"
+	case "size":
+		return map[string]string{"small": "⌄", "medium": "–", "large": "⌃"}[r.Size]
+	case "percent":
+		if r.Pct != nil {
+			return strconv.Itoa(int(*r.Pct + 0.5))
+		}
+	}
+	return ""
+}
+
+// trailBodyLines keeps the first few non-blank lines of a trail description,
+// with markdown heading marks dropped: the modal shows a preview, the page
+// has the rest.
+func trailBodyLines(body string) string {
+	var out []string
+	for _, l := range strings.Split(body, "\n") {
+		l = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(l), "#"))
+		if l == "" {
+			continue
+		}
+		out = append(out, trailsSafe(l))
+		if len(out) == 3 {
+			break
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
 func firstParagraph(s string) string {
 	s = strings.TrimSpace(s)
 	if i := strings.Index(s, "\n\n"); i >= 0 {
@@ -230,15 +302,21 @@ func firstParagraph(s string) string {
 // gateDetail is the short text under a gate's name in the modal.
 func gateDetail(key string, outcome string, value json.RawMessage) string {
 	var v struct {
-		BehindBy *int   `json:"behind_by"`
-		Approved *int   `json:"approved"`
-		Required *int   `json:"required"`
-		Branch   string `json:"branch"`
-		Checks   []struct {
+		BehindBy *int `json:"behind_by"`
+		Approved *int `json:"approved"`
+		Required *int `json:"required"`
+		Config   struct {
+			MinReviewers *int `json:"min_reviewers"`
+		} `json:"config"`
+		Branch string `json:"branch"`
+		Checks []struct {
 			Conclusion *string `json:"conclusion"`
 		} `json:"checks"`
 	}
 	_ = json.Unmarshal(value, &v)
+	if v.Required == nil {
+		v.Required = v.Config.MinReviewers
+	}
 	switch {
 	case key == "up_to_date" && v.BehindBy != nil:
 		if *v.BehindBy == 0 {
@@ -277,11 +355,13 @@ func parseChangeState(ref trailRef, show, change, comments []byte) (changeState,
 	// raw: control bytes would be executed by the terminal, and a newline would
 	// break the modal's box. trailsSafe turns each into a space.
 	safe := trailsSafe
-	s := changeState{Ref: ref, ProjectNumber: sh.Number, ProjectTitle: safe(sh.Title), ProjectURL: sh.URL}
+	s := changeState{Ref: ref, ProjectNumber: sh.Number, ProjectTitle: safe(sh.Title), ProjectURL: sh.URL,
+		ProjectStatus: safe(sh.Status), ProjectType: safe(sh.Type), ProjectPriority: safe(sh.Priority),
+		ProjectAssignees: len(sh.Assignees), ProjectBody: trailBodyLines(sh.Body), Jurisdiction: sh.Project.Jurisdiction, ProjectID: sh.ID}
 	found := false
 	for _, c := range sh.Changes {
 		if strings.EqualFold(c.Repository, ref.Repo) && c.Number == ref.Number {
-			s.URL, s.Branch, s.Status = c.URL, safe(c.Branch), safe(c.Status)
+			s.URL, s.Branch, s.Status, s.RepoID = c.URL, safe(c.Branch), safe(c.Status), c.RepositoryID
 			found = true
 			break
 		}
@@ -294,6 +374,11 @@ func parseChangeState(ref trailRef, show, change, comments []byte) (changeState,
 		return changeState{}, err
 	}
 	s.Title, s.Base = safe(ch.Title), safe(ch.Base)
+	s.Author = safe(ch.Author.Identity.DisplayName)
+	if s.Author == "" {
+		s.Author = safe(ch.Author.Login)
+	}
+	s.ActivityAt = ch.LastActivityAt
 	if ch.Branch != "" {
 		s.Branch = safe(ch.Branch)
 	}
@@ -308,9 +393,14 @@ func parseChangeState(ref trailRef, show, change, comments []byte) (changeState,
 		if a.LatestRun != nil {
 			ag.RunStatus = a.LatestRun.Status
 		}
-		for _, h := range a.History {
+		// The API lists history newest first; the squares read oldest to
+		// newest, left to right, so sort as the page does (by updated_at).
+		hist := append([]trailReading(nil), a.History...)
+		sort.SliceStable(hist, func(i, j int) bool { return hist[i].At.Before(hist[j].At) })
+		for _, h := range hist {
 			_, sev := agentVerdict(a.Signal.ValueType, a.Signal.Polarity, h)
 			ag.History = append(ag.History, sev)
+			ag.Marks = append(ag.Marks, agentReadingMark(a.Signal.ValueType, a.Signal.Polarity, h))
 		}
 		s.Agents = append(s.Agents, ag)
 	}
@@ -324,7 +414,8 @@ func parseChangeState(ref trailRef, show, change, comments []byte) (changeState,
 		if g.Outcome != nil {
 			out = *g.Outcome
 		}
-		s.Gates = append(s.Gates, trailGate{Key: safe(g.Key), Type: g.Type, Outcome: out, Detail: safe(gateDetail(g.Key, out, g.Value))})
+		s.Gates = append(s.Gates, trailGate{Key: safe(g.Key), Type: g.Type, Outcome: out, Detail: safe(gateDetail(g.Key, out, g.Value)),
+			Blocking: g.Blocking, Rationale: safe(g.Rationale)})
 	}
 	var cm trailCommentsJSON
 	if len(comments) > 0 {

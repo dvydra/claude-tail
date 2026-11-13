@@ -133,7 +133,7 @@ func TestTrailModalRows(t *testing.T) {
 	s := fixtureState(t)
 	other := s
 	other.Ref = trailRef{trailRefChange, "et", "dvydra", "midnight-magic", 6}
-	lines, rows := trailModalLines([]changeState{other, s}, nil, nil, "", testTheme(), 100, other.Ref.Key())
+	lines, rows := trailModalLines([]changeState{other, s}, nil, nil, "", testTheme(), 100, other.Ref.Key(), nil, time.Now())
 	if len(rows) != 2 || rows[0].Key != s.Ref.Key() || rows[1].Key != other.Ref.Key() {
 		t.Fatalf("one row per change, in display order: %+v", rows)
 	}

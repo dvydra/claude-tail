@@ -1,26 +1,46 @@
 package main
 
 import (
-	"fmt"
+	"context"
 	"io"
 	"os"
 	"os/exec"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
-// trailview.go — the `g` modal: the full state of every trail this tail
-// watches, in a scrollable alt-screen panel. The status lines in the tail say
-// what changed; this says where everything stands. Pure lines builder +
-// thin tty driver, like the settings panel.
+// trailview.go — the `g` modal: every trail this tail watches, laid out like
+// the change page on entire.com, in a scrollable alt-screen panel. The status
+// lines in the tail say what changed; this says where everything stands.
+// Pure lines builder + thin tty driver, like the settings panel.
+//
+// Top to bottom, per project trail: the header (title, status, type,
+// priority, assignees, the start of the description), then per change the
+// change card (repo #n, author, branch → base), the agent tiles with their
+// history squares, the merge box (headline + one row per gate), findings,
+// sessions and activity. Where the data comes from is in trailstate.go and
+// trailpage.go.
 
 const (
 	trailGoodANSI   = "\x1b[38;2;154;230;0m"
 	trailWarnANSI   = "\x1b[38;2;255;185;0m"
 	trailBadANSI    = "\x1b[38;2;251;44;54m"
 	trailMergedANSI = "\x1b[38;2;192;132;252m"
+
+	// History squares: entire.com fills a good reading lime and anything
+	// else amber, with a dark glyph on top.
+	trailCellGood = "\x1b[48;2;110;200;0m\x1b[38;2;16;40;0m"
+	trailCellWarn = "\x1b[48;2;255;145;0m\x1b[38;2;64;24;0m"
+	trailCellIdle = "\x1b[48;2;70;70;80m\x1b[38;2;200;200;210m"
+
+	trailClaudeANSI = "\x1b[38;2;255;120;40m"
+	trailBlueANSI   = "\x1b[38;2;96;165;250m"
 )
+
+// trailHistoryCells is how many squares an agent tile shows, as on the page.
+const trailHistoryCells = 6
 
 func trailSevANSI(s trailSev, theme Theme) string {
 	switch s {
@@ -43,18 +63,54 @@ func trailGateGlyph(g trailGate) (string, trailSev) {
 	case "failed":
 		return "✗", trailSevBad
 	}
-	return "…", trailSevNeutral
+	return "…", trailSevWarn
 }
 
-func trailHistory(h []trailSev, theme Theme) string {
-	if len(h) > 6 {
-		h = h[len(h)-6:]
+// trailHistory is the agent tile's row of squares, oldest left, padded on the
+// left with empty ones so the latest is always in the last column. A run in
+// flight takes the last square.
+func trailHistory(a trailAgent, theme Theme) string {
+	type cell struct {
+		mark string
+		sev  trailSev
+		idle bool
+	}
+	var cells []cell
+	for i, s := range a.History {
+		m := ""
+		if i < len(a.Marks) {
+			m = a.Marks[i]
+		}
+		cells = append(cells, cell{mark: m, sev: s})
+	}
+	switch a.RunStatus {
+	case "queued", "pending", "running", "in_progress":
+		cells = append(cells, cell{mark: "…", idle: true})
+	}
+	if len(cells) > trailHistoryCells {
+		cells = cells[len(cells)-trailHistoryCells:]
 	}
 	var b strings.Builder
-	for _, s := range h {
-		b.WriteString(trailSevANSI(s, theme) + "■" + reset)
+	for range trailHistoryCells - len(cells) {
+		b.WriteString(theme.DimANSI + " ┄┄ " + reset)
 	}
-	return b.String()
+	for _, c := range cells {
+		bg := trailCellWarn
+		switch {
+		case c.idle:
+			bg = trailCellIdle
+		case c.sev == trailSevGood:
+			bg = trailCellGood
+		}
+		m := c.mark
+		if m == "" {
+			m = "·"
+		}
+		// Every square is 3 columns plus a 1-column gap, whatever is in it.
+		m = padVisible(m, 2)
+		b.WriteString(bg + " " + m + reset + " ")
+	}
+	return strings.TrimRight(b.String(), " ")
 }
 
 var trailSeverityOrder = []string{"high", "medium", "low", ""}
@@ -66,6 +122,227 @@ func trailSeverityTitle(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
+func trailTitleCase(s string) string {
+	s = strings.ReplaceAll(s, "_", " ")
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// trailAgo is the page's relative time: just now, 5m ago, 3h ago, 2d ago.
+func trailAgo(now, t time.Time) string {
+	d := now.Sub(t)
+	switch {
+	case t.IsZero():
+		return ""
+	case d < time.Minute:
+		return "just now"
+	case d < time.Hour:
+		return strconv.Itoa(int(d.Minutes())) + "m ago"
+	case d < 24*time.Hour:
+		return strconv.Itoa(int(d.Hours())) + "h ago"
+	}
+	return strconv.Itoa(int(d.Hours()/24)) + "d ago"
+}
+
+// trailDayLabel groups activity the way the page does, in local time.
+func trailDayLabel(now, t time.Time) string {
+	y1, m1, d1 := now.Local().Date()
+	y2, m2, d2 := t.Local().Date()
+	today := time.Date(y1, m1, d1, 0, 0, 0, 0, time.Local)
+	day := time.Date(y2, m2, d2, 0, 0, 0, 0, time.Local)
+	switch today.Sub(day) {
+	case 0:
+		return "Today"
+	case 24 * time.Hour:
+		return "Yesterday"
+	}
+	return t.Local().Format("Monday 2 January")
+}
+
+// trailMergeHeadline is the merge box's title and the sentence under it.
+// The title is trailMergeSummary's (the status lines use the same words),
+// except that a conflict outranks the gates, as on the page.
+func trailMergeHeadline(s changeState) (string, string, trailSev) {
+	if s.Status != "merged" && s.Status != "closed" && !s.Mergeable && (s.Conflict == "conflicting" || s.Conflict == "dirty") {
+		return "Merge conflicts", "Resolve the conflicts with the base branch.", trailSevBad
+	}
+	title, sev := trailMergeSummary(s)
+	sub := map[string]string{
+		"Ready":            "All required gates are satisfied.",
+		"Needs review":     "Waiting on an approval.",
+		"Waiting on gates": "Required gates are still running.",
+		"Merge blocked":    "A required gate is failing.",
+		"Merged":           "This change has been merged.",
+		"Closed":           "This change is closed.",
+	}[title]
+	return title, sub, sev
+}
+
+// trailGateRow is one row of the merge box.
+type trailGateRow struct {
+	Glyph  string
+	Sev    trailSev
+	Label  string
+	Detail string
+}
+
+// trailGateRows orders the gates the way the page does (Branch, Approvals,
+// Findings, Checks, Checks on <base>, then anything else) and words them.
+// The Branch row is shown even when its gate is off: being behind is worth
+// knowing whether or not it blocks.
+func trailGateRows(s changeState) []trailGateRow {
+	rank := func(g trailGate) int {
+		switch {
+		case g.Key == "up_to_date":
+			return 0
+		case g.Key == "approvals":
+			return 1
+		case g.Key == "findings":
+			return 2
+		case g.Key == "base_checks":
+			return 4
+		case g.Type == "checks" || g.Type == "plugin" || g.Key == "checks":
+			return 3
+		}
+		return 5
+	}
+	gates := append([]trailGate(nil), s.Gates...)
+	sort.SliceStable(gates, func(i, j int) bool { return rank(gates[i]) < rank(gates[j]) })
+
+	var rows []trailGateRow
+	if _, ok := s.Gate("up_to_date"); !ok && s.Status != "merged" && s.Status != "closed" {
+		r := trailGateRow{Glyph: "✔", Sev: trailSevGood, Label: "Branch", Detail: "Up to date with the base branch"}
+		if s.BehindBy > 0 {
+			r = trailGateRow{Glyph: "⊖", Sev: trailSevNeutral, Label: "Branch", Detail: trailBehind(s.BehindBy)}
+		}
+		rows = append(rows, r)
+	}
+	for _, g := range gates {
+		glyph, sev := trailGateGlyph(g)
+		r := trailGateRow{Glyph: glyph, Sev: sev, Detail: g.Detail}
+		switch {
+		case g.Key == "up_to_date":
+			r.Label = "Branch"
+			if s.BehindBy > 0 {
+				r.Detail = trailBehind(s.BehindBy)
+			} else if g.Outcome == "passed" {
+				r.Detail = "Up to date with the base branch"
+			}
+		case g.Key == "approvals":
+			r.Label = "Approvals"
+			if g.Outcome == "passed" {
+				r.Detail = "Approved"
+			}
+		case g.Key == "findings":
+			r.Label = "Findings"
+			if g.Outcome == "passed" {
+				r.Detail = "None blocking"
+			}
+		case g.Key == "base_checks":
+			r.Label = "Checks on " + strings.TrimSuffix(strings.SplitN(g.Detail, ":", 2)[0], " ")
+			if !strings.Contains(g.Detail, ":") {
+				r.Label = "Checks on base"
+			}
+			if i := strings.Index(r.Detail, ": "); i >= 0 {
+				r.Detail = r.Detail[i+2:]
+			}
+		case rank(g) == 3:
+			r.Label = "Checks"
+		default:
+			r.Label = trailTitleCase(g.Key)
+		}
+		// A gate that isn't passing says why, in the server's words.
+		if g.Outcome != "passed" && g.Rationale != "" {
+			r.Detail = g.Rationale
+		}
+		if !g.Blocking && g.Outcome != "passed" {
+			r.Sev = trailSevNeutral
+			if g.Outcome == "failed" {
+				r.Glyph = "⊖"
+			}
+		}
+		rows = append(rows, r)
+	}
+	return rows
+}
+
+func trailBehind(n int) string {
+	if n == 1 {
+		return "1 commit behind the base branch"
+	}
+	return strconv.Itoa(n) + " commits behind the base branch"
+}
+
+// trailStatusChip, trailTypeChip, trailPriorityChip and trailAssigneeChip are
+// the header's row of chips, with the page's glyphs.
+func trailStatusChip(status string, theme Theme) string {
+	switch status {
+	case "", "open", "building":
+		return trailWarnANSI + "◉" + reset + " " + trailTitleCase(defaultStr(status, "open"))
+	case "planning":
+		return trailBlueANSI + "◌" + reset + " Planning"
+	case "complete", "merged":
+		return trailMergedANSI + "◉" + reset + " " + trailTitleCase(status)
+	}
+	return theme.DimANSI + "◉ " + trailTitleCase(status) + reset
+}
+
+func trailTypeChip(typ string, theme Theme) string {
+	switch typ {
+	case "":
+		return ""
+	case "bug":
+		return trailBadANSI + "◢" + reset + " Bug"
+	case "feature":
+		return trailBlueANSI + "◆" + reset + " Feature"
+	}
+	return theme.DimANSI + "◇" + reset + " " + trailTitleCase(typ)
+}
+
+func trailPriorityChip(p string, theme Theme) string {
+	switch p {
+	case "urgent":
+		return trailBadANSI + "‼" + reset + " Urgent"
+	case "high":
+		return trailWarnANSI + "▂▄▆" + reset + " High"
+	case "medium":
+		return trailWarnANSI + "▂▄" + theme.DimANSI + "▆" + reset + " Medium"
+	case "low":
+		return trailWarnANSI + "▂" + theme.DimANSI + "▄▆" + reset + " Low"
+	}
+	return theme.DimANSI + "┄┄ No priority" + reset
+}
+
+func trailAssigneeChip(n int, theme Theme) string {
+	switch n {
+	case 0:
+		return theme.DimANSI + "◌ Unassigned" + reset
+	case 1:
+		return "◉ 1 assignee"
+	}
+	return "◉ " + strconv.Itoa(n) + " assignees"
+}
+
+func defaultStr(s, d string) string {
+	if s == "" {
+		return d
+	}
+	return s
+}
+
+// trailSplitRow puts right at the right edge of a w-column row, truncating
+// left to make room.
+func trailSplitRow(left, right string, w int) string {
+	rw := visWidth(right)
+	if rw == 0 {
+		return truncVisible(left, w)
+	}
+	left = truncVisible(left, max(w-rw-2, 1))
+	return left + strings.Repeat(" ", max(w-visWidth(left)-rw, 2)) + right
+}
+
 // trailModalRow is one selectable change in the panel: its key, its page, and
 // the line its header is on.
 type trailModalRow struct {
@@ -73,14 +350,28 @@ type trailModalRow struct {
 	Line     int
 }
 
+// trailModalWidth is the content width the modal will be drawn at: drawPanel
+// opens at helpMinBox and only grows for a longer line, and this builder
+// truncates to fit, so the box is exactly this wide.
+func trailModalWidth(w int) int {
+	return max(min(helpMinBox-helpBorders, w-2-helpBorders), 20)
+}
+
 // trailModalLines lays out every tracked change under its project trail, then
 // fetch errors for things with no state, then the status-line history newest
 // first. branch names what was checked when nothing is tracked; sel is the
-// selected change's key, marked with ▸.
-func trailModalLines(states []changeState, notes []trailNoteRec, errs map[string]string, branch string, theme Theme, w int, sel string) (L []string, rows []trailModalRow) {
+// selected change's key, marked with ▸. extras returns a change's sessions and
+// activity (false while they're still loading); nil leaves those sections out.
+func trailModalLines(states []changeState, notes []trailNoteRec, errs map[string]string, branch string, theme Theme, w int, sel string, extras func(changeState) (trailExtras, bool), now time.Time) (L []string, rows []trailModalRow) {
+	W := trailModalWidth(w)
 	dim := func(s string) string { return theme.DimANSI + s + reset }
 	bold := func(s string) string { return "\x1b[1m" + s + reset }
 	col := func(s trailSev, text string) string { return trailSevANSI(s, theme) + text + reset }
+	add := func(s string) { L = append(L, truncVisible(s, W)) }
+	section := func(title, right string) {
+		add("")
+		L = append(L, trailSplitRow("  "+bold(title), dim(right), W))
+	}
 
 	sorted := append([]changeState(nil), states...)
 	sort.SliceStable(sorted, func(i, j int) bool {
@@ -99,78 +390,197 @@ func trailModalLines(states []changeState, notes []trailNoteRec, errs map[string
 		pk := s.Ref.ProjectFlag() + "#" + strconv.Itoa(s.ProjectNumber)
 		if pk != lastProject {
 			if lastProject != "" {
-				L = append(L, "")
+				add("")
+				add(dim(strings.Repeat("─", W)))
 			}
-			L = append(L, bold("P"+strconv.Itoa(s.ProjectNumber))+"  "+s.ProjectTitle+"  "+dim(s.Ref.ProjectFlag()))
+			// Header: the title with its number, a row of chips, then the
+			// start of the description.
+			L = append(L, trailSplitRow(bold(s.ProjectTitle)+"  "+dim("#"+strconv.Itoa(s.ProjectNumber)), dim(s.Ref.ProjectFlag()), W))
+			chips := []string{trailStatusChip(s.ProjectStatus, theme)}
+			if c := trailTypeChip(s.ProjectType, theme); c != "" {
+				chips = append(chips, c)
+			}
+			chips = append(chips, trailPriorityChip(s.ProjectPriority, theme), trailAssigneeChip(s.ProjectAssignees, theme))
+			add(strings.Join(chips, "    "))
+			if s.ProjectBody != "" {
+				add("")
+				for _, l := range strings.Split(s.ProjectBody, "\n") {
+					add(dim("│ ") + l)
+				}
+			}
 			lastProject = pk
 		}
 		shown[s.Ref.Key()] = true
+
+		// Change card.
+		add("")
 		mark := "  "
 		if s.Ref.Key() == sel {
 			mark = col(trailSevGood, "▸ ")
 		}
 		rows = append(rows, trailModalRow{Key: s.Ref.Key(), URL: s.URL, Line: len(L)})
-		head := mark + bold(s.Ref.Label()) + "  " + s.Branch
+		who := s.Author
+		if ago := trailAgo(now, s.ActivityAt); ago != "" {
+			who = strings.TrimPrefix(who+" · "+ago, " · ")
+		}
+		L = append(L, trailSplitRow(mark+bold(s.Ref.Repo)+" "+dim("#"+strconv.Itoa(s.Ref.Number)), dim(who), W))
+		head := "  " + s.Branch
 		if s.Base != "" {
-			head += " → " + s.Base
+			head += dim(" → ") + s.Base
 		}
-		L = append(L, head+"  "+dim(s.Status))
+		add(head)
 		if e := errs[s.Ref.Key()]; e != "" {
-			L = append(L, "    "+col(trailSevBad, "! "+lastLine(e)))
+			add("  " + col(trailSevBad, "! "+lastLine(e)))
 		}
+
+		// Agent tiles: name, verdict, history squares.
 		if len(s.Agents) > 0 {
-			L = append(L, "    "+dim("agents"))
+			add("")
+			nameW := 0
+			for _, a := range s.Agents {
+				nameW = max(nameW, visWidth(a.Name))
+			}
+			nameW = min(nameW, 20)
 			for _, a := range s.Agents {
 				v := a.Verdict
 				if v == "" {
 					v = "–"
 				}
-				run := ""
+				vsev := a.Sev
+				if vsev == trailSevBad {
+					vsev = trailSevWarn // the page shows anything not good in amber
+				}
+				status := ""
 				switch a.RunStatus {
 				case "failed":
-					run = "  " + col(trailSevBad, "run failed")
-				case "queued", "pending", "running", "in_progress":
-					run = "  " + dim("running")
+					status = "  " + col(trailSevBad, "run failed")
 				}
-				L = append(L, fmt.Sprintf("      %-18s %s  %s%s", a.Name, col(a.Sev, fmt.Sprintf("%-5s", v)), trailHistory(a.History, theme), run))
+				add("  " + padVisible(a.Name, nameW) + "  " + col(vsev, padVisible(v, 4)) + "  " + trailHistory(a, theme) + status)
 			}
 		}
-		if len(s.Gates) > 0 {
-			L = append(L, "    "+dim("gates"))
-			for _, g := range s.Gates {
-				glyph, sev := trailGateGlyph(g)
-				L = append(L, fmt.Sprintf("      %s %-14s %s", col(sev, glyph), g.Key, dim(g.Detail)))
+
+		// Merge box.
+		title, sub, msev := trailMergeHeadline(s)
+		add("")
+		boxW := W - 2
+		add("  " + dim("╭"+strings.Repeat("─", boxW-2)+"╮"))
+		boxLine := func(s string) {
+			add("  " + dim("│") + " " + padVisible(s, boxW-4) + " " + dim("│"))
+		}
+		boxLine(col(msev, bold(title)) + "  " + dim(sub))
+		if gr := trailGateRows(s); len(gr) > 0 {
+			add("  " + dim("├"+strings.Repeat("─", boxW-2)+"┤"))
+			labelW := 0
+			for _, r := range gr {
+				labelW = max(labelW, visWidth(r.Label))
+			}
+			for _, r := range gr {
+				boxLine(col(r.Sev, r.Glyph) + " " + padVisible(r.Label, labelW) + "  " + dim(r.Detail))
 			}
 		}
-		m, msev := trailMergeSummary(s)
-		L = append(L, "    "+dim("merge ")+col(msev, m))
-		if len(s.Findings) > 0 {
-			L = append(L, "    "+dim("findings"))
-			for _, sevName := range trailSeverityOrder {
-				var group []trailFinding
-				for _, f := range s.Findings {
-					if f.Severity == sevName || (sevName == "" && !inList(f.Severity, trailSeverityOrder[:3])) {
-						group = append(group, f)
-					}
-				}
-				if len(group) == 0 {
-					continue
-				}
-				gsev := map[string]trailSev{"high": trailSevBad, "medium": trailSevWarn, "low": trailSevGood}[sevName]
-				L = append(L, "      "+col(gsev, trailSeverityTitle(sevName)))
-				for _, f := range group {
-					where := f.File
-					if f.Line > 0 {
-						where += ":" + strconv.Itoa(f.Line)
-					}
-					meta := f.Author
-					if where != "" {
-						meta += " · " + where
-					}
-					L = append(L, "        "+dim(meta))
-					L = append(L, "        "+truncVisible(f.Body, max(w-14, 20)))
+		add("  " + dim("╰"+strings.Repeat("─", boxW-2)+"╯"))
+
+		// Findings, grouped by severity.
+		section("Findings", "")
+		if len(s.Findings) == 0 {
+			add("    " + dim("No open findings"))
+		}
+		for _, sevName := range trailSeverityOrder {
+			var group []trailFinding
+			for _, f := range s.Findings {
+				if f.Severity == sevName || (sevName == "" && !inList(f.Severity, trailSeverityOrder[:3])) {
+					group = append(group, f)
 				}
 			}
+			if len(group) == 0 {
+				continue
+			}
+			gsev := map[string]trailSev{"high": trailSevBad, "medium": trailSevWarn, "low": trailSevGood}[sevName]
+			add("    " + col(gsev, trailSeverityTitle(sevName)) + dim(" · "+strconv.Itoa(len(group))))
+			for _, f := range group {
+				where := f.File
+				if f.Line > 0 {
+					where += ":" + strconv.Itoa(f.Line)
+				}
+				meta := f.Author
+				if where != "" {
+					meta += " · " + where
+				}
+				add("      " + dim(meta))
+				add("      " + f.Body)
+			}
+		}
+
+		if extras == nil {
+			continue
+		}
+		ex, ok := extras(s)
+		tokens := ""
+		if t := ex.Tokens(); t > 0 {
+			tokens = formatTokens(t) + " tokens"
+		}
+
+		// Sessions.
+		section("Sessions", tokens)
+		switch {
+		case !ok:
+			add("    " + dim("loading…"))
+		case len(ex.Sessions) == 0:
+			add("    " + dim("No sessions"))
+		}
+		for _, ss := range ex.Sessions {
+			agent := ss.Agent
+			if strings.HasPrefix(agent, "Claude") {
+				agent = trailClaudeANSI + agent + reset
+			}
+			meta := []string{agent}
+			if ss.Model != "" {
+				meta = append(meta, dim(ss.Model))
+			}
+			if ss.Steps > 0 {
+				meta = append(meta, dim(strconv.Itoa(ss.Steps)+" steps"))
+			}
+			if ss.Review {
+				meta = append(meta, dim("review"))
+			}
+			L = append(L, trailSplitRow("    "+ss.Title, strings.Join(meta, dim(" · ")), W))
+		}
+
+		// Activity, newest first, grouped by day.
+		section("Activity", "")
+		switch {
+		case !ok:
+			add("    " + dim("loading…"))
+		case len(ex.Activity) == 0:
+			add("    " + dim("No activity"))
+		}
+		day := ""
+		for _, a := range ex.Activity {
+			if d := trailDayLabel(now, a.At); d != day {
+				add("    " + dim(d))
+				day = d
+			}
+			// The text gives way first, so a long commit title still
+			// leaves room for who did it and the diff.
+			rest := ""
+			if a.By != "" {
+				rest += dim("  by " + a.By)
+			}
+			if a.Extra != "" {
+				rest += "  " + trailColorDiff(a.Extra, theme)
+			}
+			text := truncVisible(a.Text, max(W-6-visWidth(rest)-7, 16))
+			if visWidth(text) < visWidth(a.Text) {
+				text = truncVisible(text, max(visWidth(text)-1, 1)) + "…"
+			}
+			if a.Sev != trailSevNeutral {
+				text = col(a.Sev, text)
+			}
+			left := "      " + text + rest
+			L = append(L, trailSplitRow(left, dim(a.At.Local().Format("15:04")), W))
+		}
+		if ex.Err != "" {
+			add("    " + col(trailSevBad, "! "+ex.Err))
 		}
 	}
 
@@ -182,26 +592,43 @@ func trailModalLines(states []changeState, notes []trailNoteRec, errs map[string
 	}
 	sort.Strings(orphan)
 	if len(sorted) == 0 {
-		msg := "No trail for this session"
-		L = append(L, bold(msg))
+		add(bold("No trail for this session"))
 		if branch != "" {
-			L = append(L, dim("branch "+branch+" checked, and no trail named in the last 24h"))
+			add(dim("branch " + branch + " checked, and no trail named in the last 24h"))
 		}
 	}
 	if len(orphan) > 0 {
-		L = append(L, "", dim("couldn't read"))
+		add("")
+		add(dim("couldn't read"))
 		for _, o := range orphan {
-			L = append(L, "  "+col(trailSevBad, "! "+o))
+			add("  " + col(trailSevBad, "! "+o))
 		}
 	}
 	if len(notes) > 0 {
-		L = append(L, "", dim("status lines, newest first"))
+		add("")
+		add(dim(strings.Repeat("─", W)))
+		add(dim("status lines, newest first"))
 		for i := len(notes) - 1; i >= 0; i-- {
 			n := notes[i]
-			L = append(L, "  "+col(n.Sev, trailEscapes.ReplaceAllString(n.Text, "")))
+			add("  " + col(n.Sev, trailEscapes.ReplaceAllString(n.Text, "")))
 		}
 	}
 	return L, rows
+}
+
+// trailColorDiff colours a commit's "+a / -d · sha": additions green,
+// deletions red, the rest dim. Anything else is just dim.
+func trailColorDiff(s string, theme Theme) string {
+	add, rest, ok := strings.Cut(s, " / ")
+	if !ok || !strings.HasPrefix(add, "+") {
+		return theme.DimANSI + s + reset
+	}
+	del, tail, _ := strings.Cut(rest, " · ")
+	out := trailGoodANSI + add + reset + theme.DimANSI + " / " + reset + trailBadANSI + del + reset
+	if tail != "" {
+		out += theme.DimANSI + " · " + tail + reset
+	}
+	return out
 }
 
 func inList(s string, list []string) bool {
@@ -266,9 +693,16 @@ func updateTrailModal(st trailModalState, rows []trailModalRow, nLines, body int
 // trailOpenURL opens a page in the browser. A package var so tests never do.
 var trailOpenURL = func(url string) error { return exec.Command("open", url).Start() }
 
+// trailExtrasFetch reads a change's sessions and activity for the modal. A
+// package var so tests never run `entire`.
+var trailExtrasFetch = func(s changeState) trailExtras {
+	return fetchTrailExtras(context.Background(), trailExecRun, s, time.Now())
+}
+
 // runTrailModal draws the modal until q/Esc. load is called every frame (the
 // read is timed, so new state shows up while it is open); refresh is `r`,
-// remove is `x` on the selected change.
+// remove is `x` on the selected change. Sessions and activity load in the
+// background and appear when they land.
 func runTrailModal(tty *os.File, theme Theme, load func() ([]changeState, []trailNoteRec, map[string]string, string), refresh func(), remove func(key string)) {
 	if tty == nil {
 		return
@@ -283,13 +717,15 @@ func runTrailModal(tty *os.File, theme Theme, load func() ([]changeState, []trai
 	}
 	defer io.WriteString(tty, "\x1b[?25h\x1b[?1049l")
 
+	extras := newTrailExtrasCache(trailExtrasFetch, time.Now)
 	st := trailModalState{}
 	selKey := ""
 	buf := make([]byte, 16)
 	for {
 		states, notes, errs, branch := load()
 		w, h := termSize(tty)
-		_, rows := trailModalLines(states, notes, errs, branch, theme, w, "")
+		now := time.Now()
+		_, rows := trailModalLines(states, notes, errs, branch, theme, w, "", extras.Get, now)
 		// Keep the selection on the same change when others come and go.
 		for i, row := range rows {
 			if row.Key == selKey {
@@ -300,7 +736,7 @@ func runTrailModal(tty *os.File, theme Theme, load func() ([]changeState, []trai
 		if len(rows) > 0 {
 			selKey = rows[st.Sel].Key
 		}
-		lines, _ := trailModalLines(states, notes, errs, branch, theme, w, selKey)
+		lines, _ := trailModalLines(states, notes, errs, branch, theme, w, selKey, extras.Get, now)
 		body := helpBodyRows(len(lines), h)
 		st.Top = min(max(st.Top, 0), max(len(lines)-body, 0))
 		io.WriteString(tty, drawPanel(lines, st.Top, w, h, theme, " ↑↓ select · ⏎ open · x remove · r refresh · q close "))
@@ -325,6 +761,7 @@ func runTrailModal(tty *os.File, theme Theme, load func() ([]changeState, []trai
 			return
 		case trailModalRefresh:
 			refresh()
+			extras.Expire()
 		case trailModalRemove:
 			remove(selKey)
 			selKey = ""
