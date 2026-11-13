@@ -24,6 +24,9 @@ struct EntireTailApp: App {
             .onChange(of: model.signedIn) { _, on in
                 if on, phase == .active { model.startPolling() }
             }
+            .onOpenURL { url in
+                if let id = WidgetLink.session(from: url) { model.pendingOpen = id }
+            }
         }
     }
 }

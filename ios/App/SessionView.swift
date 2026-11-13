@@ -66,8 +66,16 @@ struct SessionView: View {
         .onAppear {
             if model == nil { model = SessionModel(id: id, api: app.api) }
             model?.start()
+            app.startViewing(current)
         }
-        .onDisappear { model?.stop() }
+        .onChange(of: current) { old, new in
+            app.stopViewing(old)
+            app.startViewing(new)
+        }
+        .onDisappear {
+            model?.stop()
+            app.stopViewing(current)
+        }
     }
 
     @ViewBuilder

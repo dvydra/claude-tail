@@ -119,6 +119,8 @@ public struct Session: Codable, Hashable, Identifiable, Sendable {
     public var state: SessionState
     public var updated: Int64
     public var thread: String?
+    /// iTerm tab colour of a running session's pane ("red", "blue", …).
+    public var tabColor: String?
     /// What a running session waiting on you is blocked on.
     public var prompt: Prompt?
 

@@ -21,6 +21,12 @@ targets:
     sources: [App]
     dependencies:
       - package: EntireTailKit
+      - target: TailWidget
+    entitlements:
+      path: App/EntireTail.entitlements
+      properties:
+        com.apple.security.application-groups: [group.io.entire.entiretail]
+        keychain-access-groups: [$(AppIdentifierPrefix)io.entire.entiretail.shared]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.entire.entiretail
@@ -31,6 +37,30 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_CFBundleDisplayName: Tail
         ASSETCATALOG_COMPILER_APPICON_NAME: ""
+  TailWidget:
+    type: app-extension
+    platform: iOS
+    sources: [Widget]
+    dependencies:
+      - package: EntireTailKit
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: Tail
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Widget/TailWidget.entitlements
+      properties:
+        com.apple.security.application-groups: [group.io.entire.entiretail]
+        keychain-access-groups: [$(AppIdentifierPrefix)io.entire.entiretail.shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.entire.entiretail.widget
+        PRODUCT_NAME: TailWidget
+        TARGETED_DEVICE_FAMILY: "1"
 schemes:
   EntireTail:
     build:

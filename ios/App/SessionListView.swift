@@ -45,6 +45,11 @@ struct SessionListView: View {
                 if path.isEmpty, env["TAIL_DEV_TRAILS"] != nil { path.append(.trails) }
             }
             #endif
+            .onChange(of: model.pendingOpen, initial: true) { _, id in
+                guard let id else { return }
+                model.pendingOpen = nil
+                path = [.session(id)]
+            }
             .navigationTitle("Sessions")
             .refreshable { await model.refresh() }
             .navigationDestination(for: Route.self) { r in

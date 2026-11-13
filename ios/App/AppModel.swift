@@ -1,6 +1,7 @@
 import EntireTailKit
 import Foundation
 import Observation
+import WidgetKit
 
 /// App-wide state: sign-in, and the session list polled while the app is in
 /// front. Session screens read their session's live state from here.
@@ -23,7 +24,18 @@ final class AppModel {
 
     @ObservationIgnored private var poller: Task<Void, Never>?
 
+    // MARK: widget
+
+    @ObservationIgnored let shared = SharedStore()
+    /// Sessions on screen now: whatever they say is read as it arrives.
+    @ObservationIgnored private var viewing: Set<String> = []
+    /// What the large widget would show, to reload it only when that changes.
+    @ObservationIgnored private var widgetKeys: [WidgetKey]?
+    /// A session to open, from a widget key's link.
+    var pendingOpen: String?
+
     init() {
+        Keychain.migrateToShared()
         let store = TokenStore(config: config) { [weak self] in
             Task { @MainActor in self?.signedOut() }
         }
@@ -56,6 +68,8 @@ final class AppModel {
     private func signedOut() {
         signedIn = false
         groups = []
+        shared.lastSessions = nil
+        WidgetCenter.shared.reloadAllTimelines()
         stopPolling()
     }
 
@@ -73,6 +87,9 @@ final class AppModel {
             groups = r.groups
             listError = nil
             lastLoaded = Date()
+            shared.lastSessions = r
+            for id in viewing { markSeen(id) }
+            reloadWidgetIfChanged()
         } catch APIError.unauthorized {
             // TokenStore already tried a refresh; a second unauthorized after
             // that means the proxy won't take this token.
@@ -80,6 +97,34 @@ final class AppModel {
         } catch {
             listError = error.localizedDescription
         }
+    }
+
+    func startViewing(_ id: String) {
+        viewing.insert(id)
+        markSeen(id)
+        reloadWidgetIfChanged()
+    }
+
+    func stopViewing(_ id: String) {
+        markSeen(id)
+        viewing.remove(id)
+        reloadWidgetIfChanged()
+    }
+
+    private func markSeen(_ id: String) {
+        guard let s = session(id) else { return }
+        let listed = Set(groups.flatMap { $0.sessions.map(\.id) })
+        shared.markSeen(id, updated: s.updated, keep: listed)
+    }
+
+    /// Reloads the widgets when what they'd show has changed. A reload asked
+    /// for while the app is in front doesn't count against the widget's
+    /// daily budget.
+    private func reloadWidgetIfChanged() {
+        let keys = WidgetKeys.pick(groups, seen: shared.seen, slots: 8)
+        guard keys != widgetKeys else { return }
+        widgetKeys = keys
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     func startPolling() {

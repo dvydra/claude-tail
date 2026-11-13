@@ -107,6 +107,8 @@ type server struct {
 	trailsCollect  func(ctx context.Context) error
 	trailsScanning bool
 
+	tabs tabColors // serve_tabcolor.go
+
 	// write side (serve_write.go)
 	launchMu  sync.Mutex
 	paneOf    func(pid int) string
@@ -165,6 +167,7 @@ func newServer(home, secret string, getenv func(string) string) *server {
 	}
 	s.loadTrails = func() (trailsCatalog, error) { return loadTrails(home) }
 	s.paneOf = func(pid int) string { return servePaneOf(pid) }
+	s.tabs.run = serveTabColorsRun
 	s.newID = newSessionID
 	s.self = selfPath
 	s.claudeBin = func() string {
@@ -249,6 +252,7 @@ func (s *server) sessions(w http.ResponseWriter, _ *http.Request) {
 	groups := buildSessionGroups(s.live(), s.recent(now), threads, reg, facts,
 		func(id string) bool { return prompt(id) != nil }, now)
 	attachPrompts(groups, prompt)
+	s.attachTabColors(groups)
 	writeJSON(w, map[string]any{"groups": groups, "generatedAt": now})
 }
 
