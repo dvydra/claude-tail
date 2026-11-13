@@ -28,6 +28,41 @@ echo "Building entire-tail $VERSION..."
 ( cd "$HERE" && go build -ldflags "-X main.version=$VERSION" -o "$BIN" . )
 echo "Built: $BIN"
 
+# ── sign with a stable identity (macOS) ──────────────────────────────────────
+# Go signs ad-hoc as "a.out", which macOS privacy grants (TCC) pin to the exact
+# build: every reinstall loses the serve daemon's iCloud Drive access (the
+# threads vault lives there) and the Settings toggle won't stick for it. A
+# certificate signature with a fixed identifier gives every build the same
+# identity, so one Allow lasts. The certificate is found by team, not name:
+# ENTIRE_TAIL_SIGN_TEAM (default ZPXQN3927Y, the iOS app's team), or set
+# ENTIRE_TAIL_SIGN_IDENTITY to a codesign identity outright.
+sign_identity() {
+  if [ -n "${ENTIRE_TAIL_SIGN_IDENTITY:-}" ]; then
+    echo "$ENTIRE_TAIL_SIGN_IDENTITY"
+    return
+  fi
+  team="${ENTIRE_TAIL_SIGN_TEAM:-ZPXQN3927Y}"
+  security find-identity -v -p codesigning 2>/dev/null |
+    sed -nE 's/^ *[0-9]+\) ([0-9A-F]{40}) "Apple Development: .*/\1/p' |
+    while read -r sha; do
+      if security find-certificate -a -Z -p 2>/dev/null |
+         awk -v sha="$sha" '/^SHA-1 hash:/{keep=($3==sha)} keep' |
+         openssl x509 -noout -subject 2>/dev/null | grep -q "OU *= *$team"; then
+        echo "$sha"
+        break
+      fi
+    done
+}
+if [ "$(uname)" = Darwin ] && command -v codesign >/dev/null 2>&1; then
+  ID="$(sign_identity)"
+  if [ -n "$ID" ] && codesign --force --sign "$ID" --identifier io.entire.entire-tail "$BIN" 2>&1; then
+    echo "Signed: io.entire.entire-tail"
+  else
+    echo "note: no Apple Development certificate for team ${ENTIRE_TAIL_SIGN_TEAM:-ZPXQN3927Y}; left ad-hoc signed." >&2
+    echo "      macOS privacy grants (iCloud Drive for 'serve') will reset on every reinstall." >&2
+  fi
+fi
+
 # ── standalone install: symlink into ~/.local/bin ────────────────────────────
 LOCAL_BIN="$HOME/.local/bin"
 mkdir -p "$LOCAL_BIN"

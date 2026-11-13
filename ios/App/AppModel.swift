@@ -1,0 +1,99 @@
+import EntireTailKit
+import Foundation
+import Observation
+
+/// App-wide state: sign-in, and the session list polled while the app is in
+/// front. Session screens read their session's live state from here.
+@MainActor @Observable
+final class AppModel {
+    let config = OIDCConfig.drjelly
+    @ObservationIgnored private(set) var tokens: TokenStore!
+    @ObservationIgnored private(set) var api: APIClient!
+
+    var signedIn = false
+    var groups: [SessionGroup] = []
+    var listError: String?
+    var lastLoaded: Date?
+
+    @ObservationIgnored private var poller: Task<Void, Never>?
+
+    init() {
+        let store = TokenStore(config: config) { [weak self] in
+            Task { @MainActor in self?.signedOut() }
+        }
+        tokens = store
+        #if DEBUG
+        // Simulator development: talk to serve directly, skipping Pocket ID.
+        // SIMCTL_CHILD_TAIL_DEV_URL=http://127.0.0.1:47392 SIMCTL_CHILD_TAIL_DEV_SECRET=… xcrun simctl launch …
+        let env = ProcessInfo.processInfo.environment
+        if let u = env["TAIL_DEV_URL"].flatMap(URL.init(string:)), let secret = env["TAIL_DEV_SECRET"] {
+            api = APIClient(base: u, tokens: DevToken(), headers: ["X-Entire-Tail-Secret": secret])
+            signedIn = true
+            return
+        }
+        #endif
+        api = APIClient(tokens: store)
+        Task { signedIn = await store.hasTokens }
+    }
+
+    func signIn(_ t: Tokens) async {
+        await tokens.set(t)
+        signedIn = true
+        listError = nil
+        await refresh()
+    }
+
+    func signOut() async {
+        await tokens.signOut()
+    }
+
+    private func signedOut() {
+        signedIn = false
+        groups = []
+        stopPolling()
+    }
+
+    // MARK: list
+
+    func session(_ id: String) -> Session? {
+        for g in groups { if let s = g.sessions.first(where: { $0.id == id }) { return s } }
+        return nil
+    }
+
+    func refresh() async {
+        guard signedIn else { return }
+        do {
+            let r = try await api.sessions()
+            groups = r.groups
+            listError = nil
+            lastLoaded = Date()
+        } catch APIError.unauthorized {
+            // TokenStore already tried a refresh; a second unauthorized after
+            // that means the proxy won't take this token.
+            listError = "The proxy refused the token. Sign out and in again."
+        } catch {
+            listError = error.localizedDescription
+        }
+    }
+
+    func startPolling() {
+        guard poller == nil else { return }
+        poller = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.refresh()
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
+    }
+
+    func stopPolling() {
+        poller?.cancel()
+        poller = nil
+    }
+}
+
+#if DEBUG
+struct DevToken: TokenSource {
+    func bearer(forceRefresh _: Bool) async throws -> String { "dev" }
+}
+#endif

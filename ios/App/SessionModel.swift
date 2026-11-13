@@ -1,0 +1,113 @@
+import EntireTailKit
+import Foundation
+import Observation
+
+/// One open session screen: the transcript window, the live stream, and the
+/// controls.
+@MainActor @Observable
+final class SessionModel {
+    let id: String
+    @ObservationIgnored let api: APIClient
+
+    var transcript = Transcript()
+    var status: String?
+    var loadingOlder = false
+    var sending = false
+    var lastError: String?
+    /// Bumped each time records arrive, so the view can scroll to the bottom.
+    var tick = 0
+
+    @ObservationIgnored private var follower: Task<Void, Never>?
+
+    init(id: String, api: APIClient) {
+        self.id = id
+        self.api = api
+    }
+
+    func start() {
+        guard follower == nil else { return }
+        follower = Task { [weak self] in await self?.follow() }
+    }
+
+    func stop() {
+        follower?.cancel()
+        follower = nil
+    }
+
+    /// Loads the newest page, then streams from its end, reconnecting from the
+    /// last offset seen. A session launched a moment ago has no transcript yet
+    /// (the file appears with the first turn), so a 404 waits and retries.
+    private func follow() async {
+        var backoff = 1.0
+        while !Task.isCancelled {
+            do {
+                if !transcript.loaded {
+                    let page = try await api.records(id)
+                    transcript.load(page)
+                    tick += 1
+                }
+                status = nil
+                backoff = 1
+                for try await ev in api.stream(id, offset: transcript.end) {
+                    switch ev {
+                    case let .records(recs, end):
+                        transcript.append(recs, upTo: end)
+                        tick += 1
+                    case .reset:
+                        transcript = Transcript()
+                    }
+                    if case .reset = ev { break }
+                }
+            } catch is CancellationError {
+                return
+            } catch APIError.server(404, _) {
+                status = "Waiting for the session to start…"
+            } catch {
+                if Task.isCancelled { return }
+                status = "Reconnecting… (\(error.localizedDescription))"
+            }
+            try? await Task.sleep(for: .seconds(backoff))
+            backoff = min(backoff * 2, 10)
+        }
+    }
+
+    func loadOlder() async {
+        guard transcript.hasOlder, !loadingOlder else { return }
+        loadingOlder = true
+        defer { loadingOlder = false }
+        do {
+            transcript.prepend(try await api.records(id, before: transcript.before))
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    // MARK: controls
+
+    func send(_ text: String) async -> Bool {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return false }
+        sending = true
+        defer { sending = false }
+        return await run { try await self.api.send(self.id, text: t) }
+    }
+
+    func answer(_ option: Int) async {
+        _ = await run { try await self.api.answer(self.id, option: option) }
+    }
+
+    func interrupt() async {
+        _ = await run { try await self.api.interrupt(self.id) }
+    }
+
+    private func run(_ op: () async throws -> Void) async -> Bool {
+        do {
+            try await op()
+            lastError = nil
+            return true
+        } catch {
+            lastError = error.localizedDescription
+            return false
+        }
+    }
+}

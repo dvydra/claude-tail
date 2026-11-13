@@ -7,3 +7,8 @@
 
 # entire session-tracking artifacts (this repo isn't an entire project)
 /.entire/
+
+# iOS app: the Xcode project is generated from ios/project.yml (xcodegen generate)
+/ios/EntireTail.xcodeproj/
+/ios/EntireTailKit/.build/
+/ios/EntireTailKit/.swiftpm/
