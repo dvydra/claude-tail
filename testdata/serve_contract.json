@@ -219,6 +219,62 @@
     ],
     "query": "fire socks"
   },
+  "sessionTrails": {
+    "branch": "worktree-phone-tilde",
+    "changes": [
+      {
+        "key": "et/dvydra/claude-tail/26",
+        "label": "claude-tail/26",
+        "project": "P52",
+        "projectTitle": "Tilde fix",
+        "title": "fix(ios): tildes",
+        "url": "https://entire.com/et/dvydra/-/trails/52/changes/claude-tail/26",
+        "status": "open",
+        "branch": "worktree-phone-tilde",
+        "base": "main",
+        "headline": "Ready",
+        "headlineHint": "All required gates are satisfied.",
+        "headlineSev": "good",
+        "mergeable": true,
+        "gates": [
+          {
+            "key": "buildkite",
+            "outcome": "failed",
+            "detail": "build #26",
+            "blocking": true
+          }
+        ],
+        "agents": [
+          {
+            "name": "review",
+            "verdict": "Pass",
+            "runStatus": "completed",
+            "sev": "good"
+          }
+        ],
+        "findings": [
+          {
+            "severity": "high",
+            "file": "a.go",
+            "line": 3,
+            "body": "nil map"
+          }
+        ],
+        "fetchedAt": -62135596800
+      }
+    ],
+    "enabled": true,
+    "errors": {},
+    "lines": [
+      {
+        "text": "⛬ claude-tail/26 (P52) · build failed",
+        "sev": "bad",
+        "url": "https://entire.com/et/dvydra/-/trails/52/changes/claude-tail/26",
+        "offset": 1446,
+        "at": 1800000000
+      }
+    ]
+  },
   "sessions": {
     "generatedAt": 1800000000,
     "groups": [
@@ -286,5 +342,29 @@
         "body": "**M4** shipped as `7eb067ed`.\n\n- list\n- session screen"
       }
     ]
+  },
+  "trails": {
+    "trails": [
+      {
+        "key": "t1",
+        "url": "https://entire.com/et/dvydra/-/trails/52",
+        "repo": "et/dvydra/claude-tail",
+        "title": "Tilde fix",
+        "status": "open",
+        "branch": "worktree-phone-tilde",
+        "active": true,
+        "lastAt": 1799999940,
+        "sessions": [
+          {
+            "key": "claude:aaaaaaaa-0000-0000-0000-000000000001",
+            "id": "aaaaaaaa-0000-0000-0000-000000000001",
+            "agent": "claude",
+            "name": "claude-tail-5b",
+            "active": true
+          }
+        ]
+      }
+    ],
+    "updatedAt": 1799999996
   }
 }

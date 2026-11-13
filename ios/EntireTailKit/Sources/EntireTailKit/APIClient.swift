@@ -65,6 +65,14 @@ public final class APIClient: Sendable {
         return try await get("v1/search", query: q)
     }
 
+    public func trails(of id: String) async throws -> SessionTrails {
+        try await get("v1/sessions/\(id)/trails")
+    }
+
+    public func trailsDashboard() async throws -> TrailsDashboard {
+        try await get("v1/trails")
+    }
+
     public func thread(_ slug: String) async throws -> ThreadDetail {
         try await get("v1/threads/\(slug)")
     }

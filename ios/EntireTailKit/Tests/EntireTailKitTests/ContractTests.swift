@@ -14,6 +14,16 @@ struct ContractTests {
         var info: SessionInfo
         var summary: AISummary
         var search: SearchResults
+        var sessionTrails: SessionTrails
+        var trails: TrailsDashboard
+    }
+
+    @Test func trailsDecode() throws {
+        let c = try Self.load()
+        let ch = try #require(c.sessionTrails.changes.first)
+        #expect(ch.label == "claude-tail/26" && ch.project == "P52" && ch.gates.first?.outcome == "failed")
+        #expect(c.sessionTrails.lines.first?.sev == "bad" && c.sessionTrails.lines.first?.offset == 1446)
+        #expect(c.trails.trails.first?.active == true && c.trails.trails.first?.sessions.first?.agent == "claude")
     }
 
     @Test func findingDecodes() throws {

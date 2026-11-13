@@ -10,6 +10,13 @@ struct SessionView: View {
     @State private var draft = ""
     @State private var resuming = false
     @State private var showInfo = false
+    @State private var showTrails = false
+
+    /// The trail button takes the colour of the worst change.
+    private func worstSev(_ cs: [TrailChange]) -> String {
+        let order = ["neutral", "good", "warn", "bad", "merged"]
+        return cs.map(\.headlineSev).max { (order.firstIndex(of: $0) ?? 0) < (order.firstIndex(of: $1) ?? 0) } ?? "neutral"
+    }
     @FocusState private var focused: Bool
 
     /// The session on screen now: the one opened, or what it continued into.
@@ -41,11 +48,21 @@ struct SessionView: View {
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button { showInfo = true } label: { Image(systemName: "info.circle") }
-                    .accessibilityLabel("Session info")
+                HStack(spacing: 4) {
+                    if let t = model?.trails, t.enabled, !t.changes.isEmpty {
+                        Button { showTrails = true } label: {
+                            Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
+                                .foregroundStyle(trailSevColor(worstSev(t.changes)))
+                        }
+                        .accessibilityLabel("Trails")
+                    }
+                    Button { showInfo = true } label: { Image(systemName: "info.circle") }
+                        .accessibilityLabel("Session info")
+                }
             }
         }
         .sheet(isPresented: $showInfo) { InfoView(id: current) }
+        .sheet(isPresented: $showTrails) { TrailPanel(trails: model?.trails) }
         .onAppear {
             if model == nil { model = SessionModel(id: id, api: app.api) }
             model?.start()
@@ -73,14 +90,19 @@ struct SessionView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                 }
-                ForEach(Array(records.indices), id: \.self) { i in
-                    RecordView(
-                        record: records[i],
-                        answerable: open.map { $0.start == records[i].start && $0.kind == records[i].kind } ?? false,
-                        onAnswer: { n in Task { await m.answer(n) } }
-                    )
-                    .id(ids[i])
-                    .contextMenu { copyMenu(m, index: i) }
+                ForEach(Timeline.merge(records: records, lines: m.trails?.lines ?? []), id: \.self) { item in
+                    switch item {
+                    case let .record(i):
+                        RecordView(
+                            record: records[i],
+                            answerable: open.map { $0.start == records[i].start && $0.kind == records[i].kind } ?? false,
+                            onAnswer: { n in Task { await m.answer(n) } }
+                        )
+                        .id(ids[i])
+                        .contextMenu { copyMenu(m, index: i) }
+                    case let .trail(line):
+                        TrailBand(line: line)
+                    }
                 }
                 if let q = pendingQuestion {
                     VStack(alignment: .leading, spacing: 8) {

@@ -99,6 +99,14 @@ type server struct {
 	repoMu    sync.Mutex
 	repoCache map[string]string
 
+	// trails (serve_trails.go). trailRun is nil when `entire` isn't on PATH.
+	trailMu        sync.Mutex
+	trailBy        map[string]*sessionTrails
+	trailRun       wtfCommandRunner
+	loadTrails     func() (trailsCatalog, error)
+	trailsCollect  func(ctx context.Context) error
+	trailsScanning bool
+
 	// write side (serve_write.go)
 	launchMu  sync.Mutex
 	paneOf    func(pid int) string
@@ -151,6 +159,11 @@ func newServer(home, secret string, getenv func(string) string) *server {
 	s.pathOf = func(id string) string { return serveTranscriptPath(home, id) }
 	s.search = func(q string, local bool) []apiSearchHit { return searchHits(home, q, local, s.now().Unix()) }
 	s.summarize = func(path string) (aiSummary, error) { return aiSummarize(transcriptText(path, home)) }
+	if _, err := exec.LookPath("entire"); err == nil {
+		s.trailRun = trailExecRun
+		s.trailsCollect = func(ctx context.Context) error { return runTrailsCollector(ctx, home, trailsScanDeps{}, "phone") }
+	}
+	s.loadTrails = func() (trailsCatalog, error) { return loadTrails(home) }
 	s.paneOf = func(pid int) string { return servePaneOf(pid) }
 	s.newID = newSessionID
 	s.self = selfPath
@@ -182,6 +195,8 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /v1/sessions/{id}/info", s.info)
 	mux.HandleFunc("GET /v1/sessions/{id}/summary", s.summary)
 	mux.HandleFunc("GET /v1/search", s.searchHandler)
+	mux.HandleFunc("GET /v1/sessions/{id}/trails", s.sessionTrails)
+	mux.HandleFunc("GET /v1/trails", s.trailsDashboard)
 	mux.HandleFunc("GET /v1/folders", s.listFolders)
 	mux.HandleFunc("GET /v1/threads/{slug}", s.threadDetail)
 	mux.HandleFunc("POST /v1/sessions/{id}/send", s.send)

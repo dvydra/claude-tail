@@ -21,7 +21,11 @@ final class SessionModel {
     /// Bumped each time records arrive, so the view can scroll to the bottom.
     var tick = 0
 
+    /// The trails this session watches (T1 lines, T2 panel), polled while open.
+    var trails: SessionTrails?
+
     @ObservationIgnored private var follower: Task<Void, Never>?
+    @ObservationIgnored private var trailPoller: Task<Void, Never>?
 
     init(id: String, api: APIClient) {
         self.id = id
@@ -31,11 +35,22 @@ final class SessionModel {
     func start() {
         guard follower == nil else { return }
         follower = Task { [weak self] in await self?.follow() }
+        // The Mac's tracker polls entire every 10s while something runs; asking
+        // as often keeps the lines current and the tracker alive.
+        trailPoller = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                if let t = try? await self.api.trails(of: self.id) { self.trails = t }
+                try? await Task.sleep(for: .seconds(10))
+            }
+        }
     }
 
     func stop() {
         follower?.cancel()
         follower = nil
+        trailPoller?.cancel()
+        trailPoller = nil
     }
 
     /// Loads the newest page, then streams from its end, reconnecting from the
@@ -65,6 +80,7 @@ final class SessionModel {
                         continuedFrom = id
                         id = next
                         transcript = Transcript()
+                        trails = nil
                         backoff = 0
                         break streaming
                     }

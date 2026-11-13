@@ -5,6 +5,7 @@ import SwiftUI
 enum Route: Hashable {
     case session(String)
     case thread(String)
+    case trails
 }
 
 struct SessionListView: View {
@@ -41,6 +42,7 @@ struct SessionListView: View {
                 if path.isEmpty, let id = env["TAIL_DEV_OPEN"] { path.append(.session(id)) }
                 if path.isEmpty, let slug = env["TAIL_DEV_THREAD"] { path.append(.thread(slug)) }
                 if let q = env["TAIL_DEV_SEARCH"], query.isEmpty { query = q; await runSearch() }
+                if path.isEmpty, env["TAIL_DEV_TRAILS"] != nil { path.append(.trails) }
             }
             #endif
             .navigationTitle("Sessions")
@@ -49,6 +51,7 @@ struct SessionListView: View {
                 switch r {
                 case let .session(id): SessionView(id: id)
                 case let .thread(slug): ThreadView(slug: slug) { id in path.append(.session(id)) }
+                case .trails: TrailsDashboardView { id in path.append(.session(id)) }
                 }
             }
             .toolbar { toolbar }
@@ -152,7 +155,11 @@ struct SessionListView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
-            Button { showNew = true } label: { Image(systemName: "plus") }
+            HStack(spacing: 4) {
+                Button { path.append(.trails) } label: { Image(systemName: "point.topleft.down.to.point.bottomright.curvepath") }
+                    .accessibilityLabel("Trails")
+                Button { showNew = true } label: { Image(systemName: "plus") }
+            }
         }
         ToolbarItem(placement: .topBarLeading) {
             Menu {
