@@ -116,7 +116,11 @@ final class SessionModel {
         guard !t.isEmpty else { return false }
         sending = true
         defer { sending = false }
-        return await run { try await self.api.send(self.id, text: t) }
+        transcript.addEcho(t)
+        tick += 1
+        let ok = await run { try await self.api.send(self.id, text: t) }
+        if !ok { transcript.dropEcho() }
+        return ok
     }
 
     func answer(_ option: Int) async {

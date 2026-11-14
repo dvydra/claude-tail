@@ -10,8 +10,19 @@ public struct Transcript: Sendable {
     /// Byte offset everything up to has been received; the stream resumes here.
     public private(set) var end: Int64 = 0
     public private(set) var loaded = false
+    /// A message sent from the phone that the transcript doesn't hold yet,
+    /// shown at once so a send doesn't look like nothing happened. The next
+    /// user record from the stream replaces it.
+    public private(set) var echo: Record?
 
     public init() {}
+
+    public mutating func addEcho(_ text: String) {
+        let ts = Date().formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
+        echo = Record(kind: .user, ts: ts, body: text, start: end, end: end)
+    }
+
+    public mutating func dropEcho() { echo = nil }
 
     public var hasOlder: Bool { loaded && before > 0 }
 
@@ -38,6 +49,7 @@ public struct Transcript: Sendable {
     public mutating func append(_ new: [Record], upTo newEnd: Int64) {
         let fresh = new.filter { $0.start >= end }
         records.append(contentsOf: fresh)
+        if echo != nil, fresh.contains(where: { $0.kind == .user }) { echo = nil }
         if newEnd > end { end = newEnd }
     }
 

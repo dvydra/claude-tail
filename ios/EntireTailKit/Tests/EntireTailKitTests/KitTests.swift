@@ -72,6 +72,24 @@ struct TranscriptTests {
         ], before: 0, end: 30))
         #expect(t.agentTurn(endingAt: 4).compactMap(\.body) == ["one", "two"])
     }
+
+    @Test func echoShowsUntilTheUserRecordLands() {
+        var t = Transcript()
+        t.load(RecordsPage(records: [rec(.agent, 0, 10)], before: 0, end: 10))
+        t.addEcho("hello")
+        #expect(t.echo?.body == "hello")
+        #expect(t.echo?.kind == .user)
+        // Agent output arriving first (the end of the previous turn) keeps it.
+        t.append([rec(.agent, 10, 20)], upTo: 20)
+        #expect(t.echo != nil)
+        // The user turn landing replaces it.
+        t.append([rec(.user, 20, 30)], upTo: 30)
+        #expect(t.echo == nil)
+        // A failed send takes it back.
+        t.addEcho("again")
+        t.dropEcho()
+        #expect(t.echo == nil)
+    }
 }
 
 struct PKCETests {

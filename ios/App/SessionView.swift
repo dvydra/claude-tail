@@ -11,6 +11,13 @@ struct SessionView: View {
     @State private var resuming = false
     @State private var showInfo = false
     @State private var showTrails = false
+    /// Where the transcript is scrolled, and whether that's the bottom. While
+    /// it is, anything that changes the content or the bottom bar scrolls back
+    /// there explicitly: `defaultScrollAnchor` alone left the phone showing a
+    /// blank screen (offset past the end of the content) or the top after a
+    /// send, since the lazy stack re-measures rows as they come into view.
+    @State private var scroll = ScrollPosition(edge: .bottom)
+    @State private var atBottom = true
 
     /// The trail button takes the colour of the worst change.
     private func worstSev(_ cs: [TrailChange]) -> String {
@@ -111,8 +118,11 @@ struct SessionView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                 }
-                ForEach(Timeline.merge(records: records, lines: m.trails?.lines ?? []), id: \.self) { item in
-                    switch item {
+                // Keyed by the record's own id (line offset + place in line), not
+                // its index: an index names a different record after a prepend
+                // or a reload, and every row then re-measures at once.
+                ForEach(keyed(Timeline.merge(records: records, lines: m.trails?.lines ?? []), ids: ids), id: \.key) { row in
+                    switch row.item {
                     case let .record(i):
                         RecordView(
                             record: records[i],
@@ -124,6 +134,12 @@ struct SessionView: View {
                     case let .trail(line):
                         TrailBand(line: line)
                     }
+                }
+                if let e = m.transcript.echo {
+                    UserTurn(record: e)
+                        .padding(.top, 12).padding(.bottom, 4)
+                        .opacity(0.6)
+                        .id("echo")
                 }
                 if let q = pendingQuestion {
                     VStack(alignment: .leading, spacing: 8) {
@@ -147,8 +163,42 @@ struct SessionView: View {
             .padding(.vertical, 10)
         }
         .defaultScrollAnchor(.bottom)
+        .scrollPosition($scroll)
+        .onScrollGeometryChange(for: Bool.self) { g in
+            g.contentOffset.y + g.containerSize.height >= g.contentSize.height - 60
+        } action: { _, bottom in
+            atBottom = bottom
+        }
+        .onChange(of: m.tick) { pinBottom() }
+        .onChange(of: focused) { pinBottom() }
+        .onChange(of: session?.state) { pinBottom() }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) { controls(m, open: open, pendingQuestion: pendingQuestion) }
+    }
+
+    /// Back to the bottom if that's where the reader was. Deferred a frame so
+    /// the new rows or the new bar height are laid out first.
+    private func pinBottom() {
+        guard atBottom else { return }
+        Task { @MainActor in
+            scroll.scrollTo(edge: .bottom)
+        }
+    }
+
+    private struct KeyedItem {
+        let key: String
+        let item: TimelineItem
+    }
+
+    /// Each timeline item with a key that names it, not its position: a record
+    /// by its transcript id, a trail line by its offset and text.
+    private func keyed(_ items: [TimelineItem], ids: [String]) -> [KeyedItem] {
+        items.map { item in
+            switch item {
+            case let .record(i): KeyedItem(key: ids[i], item: item)
+            case let .trail(l): KeyedItem(key: "trail-\(l.offset)-\(l.at)-\(l.text)", item: item)
+            }
+        }
     }
 
     @ViewBuilder
@@ -240,9 +290,12 @@ struct SessionView: View {
         !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !m.sending
     }
 
+    /// The composer clears on the tap and the message shows at once (the
+    /// transcript's echo); a failed send puts the text back.
     private func send(_ m: SessionModel) async {
         let text = draft
-        if await m.send(text) { draft = "" }
+        draft = ""
+        if !(await m.send(text)), draft.isEmpty { draft = text }
         focused = true
     }
 
