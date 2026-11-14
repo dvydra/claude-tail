@@ -809,11 +809,7 @@ func gitBranchOf(cwd string) string {
 	if cwd == "" || !isDir(cwd) {
 		return ""
 	}
-	out, err := exec.Command("git", "-C", cwd, "rev-parse", "--abbrev-ref", "HEAD").Output()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
+	return gitOutput("-C", cwd, "rev-parse", "--abbrev-ref", "HEAD")
 }
 
 // liveTail renders the last n lines of a session's transcript, cached on the

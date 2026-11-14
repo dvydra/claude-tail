@@ -77,6 +77,18 @@ struct SessionView: View {
             model?.stop()
             app.stopViewing(current)
         }
+        #if DEBUG
+        // Simulator repro: the composer focused, keyboard up, as right after a send.
+        .task {
+            if ProcessInfo.processInfo.environment["TAIL_DEV_FOCUS"] != nil {
+                try? await Task.sleep(for: .seconds(2))
+                draft = "hello"
+                focused = true
+                try? await Task.sleep(for: .seconds(8))
+                focused = false
+            }
+        }
+        #endif
     }
 
     @ViewBuilder
@@ -178,6 +190,9 @@ struct SessionView: View {
             }
             if let s = session, !s.running {
                 Button {
+                    // Set before the Task starts, so a second tap in the same
+                    // frame is already disabled.
+                    resuming = true
                     Task { await resume() }
                 } label: {
                     Label(resuming ? "Resuming…" : "Resume on the Mac", systemImage: "play.fill").frame(maxWidth: .infinity)
@@ -231,15 +246,24 @@ struct SessionView: View {
         focused = true
     }
 
+    /// Stays "Resuming…" until the session shows as running: the new claude
+    /// takes seconds to register, and a button that came back in that gap
+    /// started a second claude on the same session. Gives up after 30s.
     private func resume() async {
         resuming = true
-        defer { resuming = false }
         do {
             _ = try await app.api.resume(current)
-            await app.refresh()
         } catch {
             model?.lastError = error.localizedDescription
+            resuming = false
+            return
         }
+        for _ in 0 ..< 15 {
+            await app.refresh()
+            if session?.running == true { break }
+            try? await Task.sleep(for: .seconds(2))
+        }
+        resuming = false
     }
 }
 

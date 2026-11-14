@@ -169,6 +169,30 @@ func TestServeResume(t *testing.T) {
 	}
 }
 
+// A second resume of the same session before the first claude has registered
+// (a double tap) must not launch a second claude on the same transcript.
+func TestServeResumeTwiceLaunchesOnce(t *testing.T) {
+	dir := t.TempDir()
+	tr := filepath.Join(t.TempDir(), testSID+".jsonl")
+	line := `{"type":"user","cwd":"` + dir + `","sessionId":"` + testSID + `","message":{"role":"user","content":"hi"}}` + "\n"
+	if err := os.WriteFile(tr, []byte(line), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, ts := testServer(t, tr)
+	s.live = func() []liveSession { return nil }
+	scripts := stubOsa(t, "1")
+	url := ts.URL + "/v1/sessions/" + testSID + "/resume"
+	if code, body := post(t, url, ``); code != 200 {
+		t.Fatalf("first resume: %d %s", code, body)
+	}
+	if code, _ := post(t, url, ``); code != 409 {
+		t.Errorf("second resume: %d, want 409", code)
+	}
+	if len(*scripts) != 1 {
+		t.Errorf("launches = %d, want 1", len(*scripts))
+	}
+}
+
 func TestServeOpenThreadRegisters(t *testing.T) {
 	s, ts := testServer(t, "")
 	s.live = func() []liveSession { return nil }

@@ -23,7 +23,7 @@ xcrun simctl install booted "<DerivedData>/Build/Products/Debug-iphonesimulator/
 SIMCTL_CHILD_TAIL_DEV_URL=http://127.0.0.1:47392 SIMCTL_CHILD_TAIL_DEV_SECRET="$(cat ~/.claude/entire-tail/serve/secret)" xcrun simctl launch --terminate-running-process booted io.entire.entiretail
 ```
 
-Add `SIMCTL_CHILD_TAIL_DEV_OPEN=<session id>` to open straight onto a session.
+Add `SIMCTL_CHILD_TAIL_DEV_OPEN=<session id>` to open straight onto a session. `SIMCTL_CHILD_TAIL_DEV_FOCUS=1` then focuses the composer 2s in and drops it 8s later, for checking the transcript's scroll while the keyboard comes and goes (the simulator can't be tapped from a script).
 
 The App Group needs an explicit provisioning profile, so building for the phone needs the Apple account signed in to Xcode (Settings, Accounts) for `-allowProvisioningUpdates` to create it; the wildcard team profile doesn't carry App Groups.
 

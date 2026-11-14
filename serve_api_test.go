@@ -137,6 +137,30 @@ func TestServeSlackOnAssistantOnly(t *testing.T) {
 	}
 }
 
+// Two claudes resumed on one session (a double tap) are one row: the app keys
+// rows by session id, and two rows with one id open each other.
+func TestServeBuildGroupsOneRowPerSession(t *testing.T) {
+	now := int64(1_800_000_000)
+	id := "aaaaaaaa-0000-0000-0000-000000000001"
+	live := []liveSession{
+		{SessionID: id, PID: 11, Cwd: "/r/a", Status: "busy"},
+		{SessionID: id, PID: 12, Cwd: "/r/a", Status: "busy"},
+	}
+	groups := buildSessionGroups(live, nil, nil, nil, func(string) (tailFacts, int64) { return tailFacts{}, now },
+		func(string) bool { return false }, now)
+	n := 0
+	for _, g := range groups {
+		for _, s := range g.Sessions {
+			if s.ID == id {
+				n++
+			}
+		}
+	}
+	if n != 1 {
+		t.Errorf("rows for %s = %d, want 1", id, n)
+	}
+}
+
 func TestServeBuildGroups(t *testing.T) {
 	now := int64(1_800_000_000)
 	threads := []thread{

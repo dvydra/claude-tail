@@ -386,11 +386,7 @@ func worktreeParent(cwd string) string {
 }
 
 func gitOriginURL(cwd string) string {
-	out, err := exec.Command("git", "-C", cwd, "config", "--get", "remote.origin.url").Output()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
+	return gitOutput("-C", cwd, "config", "--get", "remote.origin.url")
 }
 
 // parseGitRemote reduces a git remote URL to "owner/repo". Handles scp-style

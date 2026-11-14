@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -324,12 +325,46 @@ func (s *server) resume(w http.ResponseWriter, r *http.Request) {
 		fail(w, httpError{http.StatusConflict, "that session's folder is gone"})
 		return
 	}
+	if !s.claimResume(id) {
+		fail(w, httpError{http.StatusConflict, "that session is already being resumed"})
+		return
+	}
 	ws := workspaceScript(cwd, id, s.self(), s.claudeBin(), acct, tap)
 	if err := s.openPhoneTab(ws); err != nil {
+		s.releaseResume(id)
 		fail(w, err)
 		return
 	}
 	writeJSON(w, map[string]any{"ok": true, "id": id})
+}
+
+// resumeHold is how long a resume blocks another of the same session: long
+// enough for the new claude to show up in the registry.
+const resumeHold = 30 * time.Second
+
+func (s *server) claimResume(id string) bool {
+	s.resumeMu.Lock()
+	defer s.resumeMu.Unlock()
+	now := s.now()
+	if t, ok := s.resumedAt[id]; ok && now.Sub(t) < resumeHold {
+		return false
+	}
+	if s.resumedAt == nil {
+		s.resumedAt = map[string]time.Time{}
+	}
+	for k, t := range s.resumedAt {
+		if now.Sub(t) >= resumeHold {
+			delete(s.resumedAt, k)
+		}
+	}
+	s.resumedAt[id] = now
+	return true
+}
+
+func (s *server) releaseResume(id string) {
+	s.resumeMu.Lock()
+	defer s.resumeMu.Unlock()
+	delete(s.resumedAt, id)
 }
 
 // openThread starts a fresh session on a thread, the same as ⏎ in the

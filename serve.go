@@ -40,7 +40,7 @@ func serveSecretPath(home string) string { return filepath.Join(serveDir(home), 
 func serveStatePath(home string, port int) string {
 	return filepath.Join(serveDir(home), "daemon-"+strconv.Itoa(port)+".json")
 }
-func serveLogPath(home string) string    { return filepath.Join(serveDir(home), "daemon.log") }
+func serveLogPath(home string) string { return filepath.Join(serveDir(home), "daemon.log") }
 func serveAgentPath(home string) string {
 	return filepath.Join(home, "Library", "LaunchAgents", serveAgentLabel+".plist")
 }
@@ -79,9 +79,9 @@ type server struct {
 	loc    *time.Location
 	now    func() time.Time
 
-	live     func() []liveSession
-	recent   func(now int64) []treeSession
-	threads  func() ([]thread, map[string]string)
+	live    func() []liveSession
+	recent  func(now int64) []treeSession
+	threads func() ([]thread, map[string]string)
 	// prompt is what a session is blocked on (a permission or a question), or
 	// nil. Its presence is also what makes a running session "needs you".
 	prompt   func(id string) *apiPrompt
@@ -91,6 +91,7 @@ type server struct {
 	foldMu   sync.Mutex
 	foldAt   time.Time
 	foldList []apiFolder
+	foldBusy bool
 
 	// finding (serve_info.go)
 	search    func(query string, localOnly bool) []apiSearchHit
@@ -110,7 +111,12 @@ type server struct {
 	tabs tabColors // serve_tabcolor.go
 
 	// write side (serve_write.go)
-	launchMu  sync.Mutex
+	launchMu sync.Mutex
+	// resumedAt is when each session was last resumed from here. A resumed
+	// claude takes seconds to appear in the registry, so the live check alone
+	// let a double tap start two claudes on one transcript.
+	resumeMu  sync.Mutex
+	resumedAt map[string]time.Time
 	paneOf    func(pid int) string
 	newID     func() string
 	self      func() string
@@ -257,15 +263,28 @@ func (s *server) sessions(w http.ResponseWriter, _ *http.Request) {
 }
 
 // folderList is the tree's repo groups, cached for a minute: building it runs
-// git per folder.
+// git per folder. Only the first build makes a request wait; after that a
+// stale list is served while one rebuild runs in the background, so a slow
+// folder can't hold up the picker.
 func (s *server) folderList() []apiFolder {
 	s.foldMu.Lock()
 	defer s.foldMu.Unlock()
-	if s.foldList == nil || s.now().Sub(s.foldAt) > time.Minute {
-		s.foldList, s.foldAt = s.folders(s.now().Unix()), s.now()
-	}
 	if s.foldList == nil {
-		return []apiFolder{}
+		s.foldList, s.foldAt = s.folders(s.now().Unix()), s.now()
+		if s.foldList == nil {
+			s.foldList = []apiFolder{}
+		}
+	} else if s.now().Sub(s.foldAt) > time.Minute && !s.foldBusy {
+		s.foldBusy = true
+		go func() {
+			list := s.folders(s.now().Unix())
+			s.foldMu.Lock()
+			defer s.foldMu.Unlock()
+			if list != nil {
+				s.foldList = list
+			}
+			s.foldAt, s.foldBusy = s.now(), false
+		}()
 	}
 	return s.foldList
 }

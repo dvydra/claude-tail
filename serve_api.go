@@ -261,7 +261,9 @@ func buildSessionGroups(live []liveSession, recent []treeSession, threads []thre
 		}
 	}
 	for _, l := range live {
-		if l.Agent != "" && l.Agent != AgentClaude {
+		// Two claudes on one session (a double resume) are still one session:
+		// the app keys rows by id, and duplicates open each other.
+		if (l.Agent != "" && l.Agent != AgentClaude) || seen[l.SessionID] {
 			continue
 		}
 		f, mtime := tailFacts{}, l.StatusUpdatedAt/1000
