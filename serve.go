@@ -212,6 +212,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("POST /v1/sessions/{id}/answer", s.answer)
 	mux.HandleFunc("POST /v1/sessions/{id}/interrupt", s.interrupt)
 	mux.HandleFunc("POST /v1/sessions/{id}/resume", s.resume)
+	mux.HandleFunc("POST /v1/sessions/{id}/upload", s.upload)
 	mux.HandleFunc("POST /v1/sessions", s.newSession)
 	mux.HandleFunc("POST /v1/threads/{slug}/open", s.openThread)
 	return s.auth(mux)

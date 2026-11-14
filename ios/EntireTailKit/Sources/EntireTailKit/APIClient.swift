@@ -103,6 +103,21 @@ public final class APIClient: Sendable {
         try await post("v1/sessions/\(id)/resume", [String: String]())
     }
 
+    private struct Uploaded: Decodable { var path: String }
+
+    /// Saves a file on the Mac for the session's Claude to read, and returns
+    /// its absolute path there.
+    public func upload(_ id: String, data: Data, name: String) async throws -> String {
+        let r: Uploaded = try await perform { refresh in
+            var req = try await self.request("v1/sessions/\(id)/upload", query: [URLQueryItem(name: "name", value: name)], forceRefresh: refresh)
+            req.httpMethod = "POST"
+            req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+            req.httpBody = data
+            return req
+        }
+        return r.path
+    }
+
     public func newSession(folder: String, personal: Bool, prompt: String) async throws -> LaunchResponse {
         try await post("v1/sessions", ["folder": folder, "account": personal ? "personal" : "work", "prompt": prompt])
     }

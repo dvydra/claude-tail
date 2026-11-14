@@ -73,6 +73,14 @@ struct TranscriptTests {
         #expect(t.agentTurn(endingAt: 4).compactMap(\.body) == ["one", "two"])
     }
 
+    @Test func attachmentMessageAddsUploadedPaths() {
+        let a = [Attachment(name: "a.jpg", path: "/u/a.jpg"), Attachment(name: "b.pdf"), Attachment(name: "c.png", path: "/u/c.png")]
+        #expect(Attachments.message(text: " look at these \n", attachments: a) == "look at these\n\nAttached: /u/a.jpg\nAttached: /u/c.png")
+        #expect(Attachments.message(text: "", attachments: a) == "Attached: /u/a.jpg\nAttached: /u/c.png")
+        #expect(Attachments.message(text: "hi", attachments: []) == "hi")
+        #expect(Attachments.message(text: "hi", attachments: [Attachment(name: "x", failed: "too big")]) == "hi")
+    }
+
     @Test func echoShowsUntilTheUserRecordLands() {
         var t = Transcript()
         t.load(RecordsPage(records: [rec(.agent, 0, 10)], before: 0, end: 10))

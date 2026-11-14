@@ -9,6 +9,7 @@ struct SessionView: View {
     @State private var model: SessionModel?
     @State private var draft = ""
     @State private var resuming = false
+    @State private var attachments: [Attachment] = []
     @State private var showInfo = false
     @State private var showTrails = false
     /// Where the transcript is scrolled, and whether that's the bottom. While
@@ -250,7 +251,11 @@ struct SessionView: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(resuming)
             } else {
+                if !attachments.isEmpty {
+                    AttachmentChips(attachments: attachments) { id in attachments.removeAll { $0.id == id } }
+                }
                 HStack(alignment: .bottom, spacing: 8) {
+                    AttachButton { data, name in attach(m, data: data, name: name) }
                     if session?.state == .thinking {
                         Button { Task { await m.interrupt() } } label: {
                             Image(systemName: "stop.circle.fill")
@@ -286,16 +291,39 @@ struct SessionView: View {
         .background(.bar)
     }
 
+    /// Something to send (text or an uploaded file), and no upload still running:
+    /// sending then would leave that file out.
     private func canSend(_ m: SessionModel) -> Bool {
-        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !m.sending
+        let hasText = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let uploading = attachments.contains { $0.path == nil && $0.failed == nil }
+        return (hasText || attachments.contains { $0.path != nil }) && !uploading && !m.sending
+    }
+
+    /// Uploads a picked file straight away, so it's on the Mac by the time
+    /// the message goes.
+    private func attach(_ m: SessionModel, data: Data, name: String) {
+        let a = Attachment(name: name)
+        attachments.append(a)
+        Task {
+            do {
+                let path = try await m.api.upload(m.id, data: data, name: name)
+                if let i = attachments.firstIndex(where: { $0.id == a.id }) { attachments[i].path = path }
+            } catch {
+                if let i = attachments.firstIndex(where: { $0.id == a.id }) { attachments[i].failed = error.localizedDescription }
+            }
+        }
     }
 
     /// The composer clears on the tap and the message shows at once (the
-    /// transcript's echo); a failed send puts the text back.
+    /// transcript's echo); a failed send puts the text and files back.
     private func send(_ m: SessionModel) async {
-        let text = draft
+        let text = draft, files = attachments
         draft = ""
-        if !(await m.send(text)), draft.isEmpty { draft = text }
+        attachments = []
+        if !(await m.send(Attachments.message(text: text, attachments: files))) {
+            if draft.isEmpty { draft = text }
+            if attachments.isEmpty { attachments = files }
+        }
         focused = true
     }
 
