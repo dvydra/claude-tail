@@ -112,6 +112,11 @@ func (t *trailTracker) Untrack(key string) {
 	if sid != "" {
 		_, _ = setTrailIgnored(t.deps.Home, sid, true, key)
 	}
+	// Step now, so the change's watch stops at once, not at the next tick.
+	select {
+	case t.wake <- struct{}{}:
+	default:
+	}
 }
 
 // Unignore undoes Untrack, and an ignore from the CLI, for every session this

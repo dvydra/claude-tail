@@ -208,6 +208,12 @@ func TestTrackerWatchStopsWhenUntracked(t *testing.T) {
 	h.stepAt(0)
 	r := fw.run(t, fixtureChangeRef.Key())
 	h.tr.Untrack(fixtureChangeRef.Key())
+	// Untrack wakes Run, so the watch stops now rather than at the next tick.
+	select {
+	case <-h.tr.wake:
+	default:
+		t.Fatal("Untrack left no wake pending")
+	}
 	h.stepAt(time.Second)
 	waitUntil(t, "watch cancelled", func() bool { return r.ctx.Err() != nil })
 }
