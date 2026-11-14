@@ -457,7 +457,7 @@ func tailSession(cfg Config, agent Agent, session, home, pwd string, scanner *co
 	trailFYI := func(string, trailUpdate) {}
 	if (agent == AgentClaude || agent == AgentAmp) && isCharDevice(os.Stdout) && !cfg.NoTrails {
 		if _, err := exec.LookPath("entire"); err == nil {
-			tracker = newTrailTracker(trailTrackerDeps{Run: trailExecRun, Now: time.Now, Home: home}, trailCh)
+			tracker = newTrailTracker(trailTrackerDeps{Run: trailExecRun, Now: time.Now, Home: home, Watch: trailExecWatch}, trailCh)
 			tracker.Follow(session)
 			for _, l := range lines {
 				tracker.Observe(trailMentionsInLine(l))

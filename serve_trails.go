@@ -193,7 +193,7 @@ func (s *server) sessionTrailsFor(id, path string) *sessionTrails {
 		ch := make(chan trailUpdate, 16)
 		ctx, cancel := context.WithCancel(context.Background())
 		st = &sessionTrails{
-			tracker: newTrailTracker(trailTrackerDeps{Run: s.trailRun, Now: s.now, Home: s.home}, ch),
+			tracker: newTrailTracker(trailTrackerDeps{Run: s.trailRun, Now: s.now, Home: s.home, Watch: s.trailWatch}, ch),
 			cancel:  cancel, path: path, states: map[string]changeState{},
 		}
 		st.tracker.Follow(path)

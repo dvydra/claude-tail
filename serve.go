@@ -104,6 +104,7 @@ type server struct {
 	trailMu        sync.Mutex
 	trailBy        map[string]*sessionTrails
 	trailRun       wtfCommandRunner
+	trailWatch     trailWatchFunc // nil in tests: poll only
 	loadTrails     func() (trailsCatalog, error)
 	trailsCollect  func(ctx context.Context) error
 	trailsScanning bool
@@ -169,6 +170,7 @@ func newServer(home, secret string, getenv func(string) string) *server {
 	s.summarize = func(path string) (aiSummary, error) { return aiSummarize(transcriptText(path, home)) }
 	if _, err := exec.LookPath("entire"); err == nil {
 		s.trailRun = trailExecRun
+		s.trailWatch = trailExecWatch
 		s.trailsCollect = func(ctx context.Context) error { return runTrailsCollector(ctx, home, trailsScanDeps{}, "phone") }
 	}
 	s.loadTrails = func() (trailsCatalog, error) { return loadTrails(home) }

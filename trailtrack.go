@@ -40,6 +40,8 @@ type trailTrackerDeps struct {
 	Run  wtfCommandRunner
 	Now  func() time.Time
 	Home string
+	// Watch streams a change's events (trailwatch.go). Nil: poll only.
+	Watch trailWatchFunc
 }
 
 type trailExpansion struct {
@@ -56,9 +58,10 @@ type trailTracker struct {
 	path     string
 	refresh  bool
 	errs     map[string]string
-	branch   string          // the session's branch, for the modal's "nothing found" line
-	ignored  map[string]bool // removed in the g panel, also saved per session (trailignore.go)
-	sessions []string        // every session id followed this run, newest last
+	branch   string               // the session's branch, for the modal's "nothing found" line
+	ignored  map[string]bool      // removed in the g panel, also saved per session (trailignore.go)
+	sessions []string             // every session id followed this run, newest last
+	poked    map[string]time.Time // a stream event per key: refetch with state newer than this
 
 	wake  chan struct{} // Refresh: step now rather than at the next tick
 	steps atomic.Int64  // completed steps (tests)
@@ -74,6 +77,7 @@ type trailTracker struct {
 	remotes    map[string]string // cwd → forge/owner/repo
 	expansions map[string]trailExpansion
 	published  string // the tracked list last written, to skip identical writes
+	watches    map[string]*trailWatch
 }
 
 // trailExecRun is the real command runner. Tests pass a fake instead.
@@ -89,6 +93,7 @@ func newTrailTracker(deps trailTrackerDeps, out chan<- trailUpdate) *trailTracke
 		mentions: map[string]trailMention{}, errs: map[string]string{}, ignored: map[string]bool{},
 		prev: map[string]*changeState{}, due: map[string]time.Time{}, dropped: map[string]bool{},
 		remotes: map[string]string{}, expansions: map[string]trailExpansion{},
+		poked: map[string]time.Time{}, watches: map[string]*trailWatch{},
 		wake: make(chan struct{}, 1),
 	}
 }
@@ -208,7 +213,8 @@ func (t *trailTracker) setErr(key, msg string) {
 	t.mu.Unlock()
 }
 
-// Run steps immediately, then every fast-poll interval, until ctx ends.
+// Run steps immediately, then every fast-poll interval or stream event, until
+// ctx ends. Watches are children of ctx and end with it.
 func (t *trailTracker) Run(ctx context.Context) {
 	tick := time.NewTicker(trailFastPoll)
 	defer tick.Stop()
@@ -342,6 +348,7 @@ func (t *trailTracker) step(ctx context.Context) {
 	if k := t.updatePushing(ctx, path, now); k != "" {
 		forced[k] = true
 	}
+	poked := t.takePokes()
 
 	type cand struct {
 		ref trailRef
@@ -404,17 +411,21 @@ func (t *trailTracker) step(ctx context.Context) {
 		}
 	}
 	tracked := map[string]bool{}
+	trackedRefs := map[string]trailRef{}
 	for _, c := range list {
 		k := c.ref.Key()
 		tracked[k] = true
-		if d, ok := t.due[k]; ok && now.Before(d) && !forced[k] && !refresh {
+		trackedRefs[k] = c.ref
+		after, pokedK := poked[k]
+		if d, ok := t.due[k]; ok && now.Before(d) && !forced[k] && !refresh && !pokedK {
 			continue
 		}
-		u, ok := t.fetch(ctx, c.ref, now, forced[k] || refresh)
+		u, ok := t.fetch(ctx, c.ref, now, forced[k] || refresh, after)
 		if ok && !send(u) {
 			return
 		}
 	}
+	t.reconcileWatches(ctx, trackedRefs, now)
 	// A change that left the list (its project trail no longer lists it once
 	// merged, its mention aged out, the cap or a branch switch pushed it off)
 	// gets one last fetch, so a merge still prints. Otherwise it leaves the
@@ -435,7 +446,7 @@ func (t *trailTracker) step(ctx context.Context) {
 			}
 			continue
 		}
-		u, ok := t.fetch(ctx, p.Ref, now, true)
+		u, ok := t.fetch(ctx, p.Ref, now, true, time.Time{})
 		if !ok || !u.Dropped {
 			u = trailUpdate{State: *p, Dropped: true}
 		}
@@ -478,9 +489,13 @@ func (t *trailTracker) publishTracked(sid string, tracked map[string]bool) {
 // fetch reads one change and diffs it against the last fetch. Every success
 // is sent, events or not, so the modal always shows the latest state; the
 // render goroutine prints a line only when there are events.
-func (t *trailTracker) fetch(ctx context.Context, ref trailRef, now time.Time, force bool) (trailUpdate, bool) {
+//
+// after is when a stream event arrived: the shared cache counts only if it
+// was fetched after that, so every tail on the machine hearing the same event
+// still costs one set of calls.
+func (t *trailTracker) fetch(ctx context.Context, ref trailRef, now time.Time, force bool, after time.Time) (trailUpdate, bool) {
 	k := ref.Key()
-	if force {
+	if force || (!after.IsZero() && !trailCacheNewer(t.deps.Home, ref, after)) {
 		_ = os.Remove(trailCachePath(t.deps.Home, ref))
 	}
 	s, err := fetchChangeState(ctx, t.deps.Run, ref, t.deps.Home, now)
@@ -494,7 +509,7 @@ func (t *trailTracker) fetch(ctx context.Context, ref trailRef, now time.Time, f
 	evs := trailEvents(prev, s)
 	settled := settleGates(prev, s)
 	t.prev[k] = &settled
-	if s.Running() {
+	if s.Running() && !t.streaming(k) {
 		t.due[k] = now.Add(trailFastPoll)
 	} else {
 		t.due[k] = now.Add(trailSlowPoll)
