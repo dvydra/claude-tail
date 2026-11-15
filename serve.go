@@ -462,10 +462,118 @@ var serveCaffeinate = func() (*exec.Cmd, error) {
 	return cmd, cmd.Start()
 }
 
+// serveNoAwakePath is the off switch for keep-awake. Its presence means off,
+// so a missing file keeps the default (on). `serve awake` writes it and the
+// running daemon reads it every tick, so a toggle needs no restart.
+func serveNoAwakePath(home string) string { return filepath.Join(serveDir(home), "no-keep-awake") }
+
+func serveKeepAwakeOn(home string) bool {
+	_, err := os.Stat(serveNoAwakePath(home))
+	return os.IsNotExist(err)
+}
+
+func setServeKeepAwake(home string, on bool) error {
+	if on {
+		if err := os.Remove(serveNoAwakePath(home)); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+	if err := os.MkdirAll(serveDir(home), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(serveNoAwakePath(home), nil, 0o644)
+}
+
+// serveHomePath lists the gateway MACs of the home network(s), one per line.
+// No file means no network check. SSIDs aren't used: macOS redacts them
+// without a location grant, and the router's MAC needs none.
+func serveHomePath(home string) string { return filepath.Join(serveDir(home), "home-gateways") }
+
+// scutilField is the value of "key : value" in scutil's show output.
+func scutilField(out, key string) string {
+	for _, l := range strings.Split(out, "\n") {
+		if k, v, ok := strings.Cut(strings.TrimSpace(l), " : "); ok && k == key {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+// parseRouterMAC takes the router MAC from the service's NetworkSignature,
+// "IPv4.Router=…;IPv4.RouterHardwareAddress=…".
+func parseRouterMAC(out string) string {
+	for _, part := range strings.Split(scutilField(out, "NetworkSignature"), ";") {
+		if k, v, ok := strings.Cut(part, "="); ok && k == "IPv4.RouterHardwareAddress" {
+			return strings.ToLower(v)
+		}
+	}
+	return ""
+}
+
+func scutilShow(key string) string {
+	cmd := exec.Command("/usr/sbin/scutil")
+	cmd.Stdin = strings.NewReader("show " + key + "\n")
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return string(out)
+}
+
+// serveGatewayMAC is the primary network's router MAC, or "" if there is none.
+// It reads configd's NetworkSignature rather than the ARP table: macOS's Local
+// Network privacy hands an unapproved binary an empty ARP table. A package var
+// so tests never read the machine's network.
+var serveGatewayMAC = func() string {
+	svc := scutilField(scutilShow("State:/Network/Global/IPv4"), "PrimaryService")
+	if svc == "" {
+		return ""
+	}
+	return parseRouterMAC(scutilShow("State:/Network/Service/" + svc + "/IPv4"))
+}
+
+// serveOnHomeNetwork is true when no home is recorded, or the current router
+// is one of the recorded ones. An unknown network counts as away.
+func serveOnHomeNetwork(home string) bool {
+	b, err := os.ReadFile(serveHomePath(home))
+	if err != nil {
+		return true
+	}
+	mac := strings.ToLower(serveGatewayMAC())
+	if mac == "" {
+		return false
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if strings.ToLower(strings.TrimSpace(l)) == mac {
+			return true
+		}
+	}
+	return false
+}
+
+func addServeHomeNetwork(home string) (string, error) {
+	mac := serveGatewayMAC()
+	if mac == "" {
+		return "", errors.New("serve awake home: no default router found (not on a network?)")
+	}
+	b, _ := os.ReadFile(serveHomePath(home))
+	for _, l := range strings.Split(string(b), "\n") {
+		if strings.EqualFold(strings.TrimSpace(l), mac) {
+			return mac, nil
+		}
+	}
+	if err := os.MkdirAll(serveDir(home), 0o755); err != nil {
+		return "", err
+	}
+	return mac, atomicWrite(serveHomePath(home), []byte(strings.TrimRight(string(b), "\n")+"\n"+mac+"\n"))
+}
+
 // keepAwake holds `caffeinate -i` (no idle system sleep; the display may still
-// sleep and the screen may still lock) while any Claude session is live, and
-// releases it when none are. -w ties it to this process, so a crash releases it.
-func keepAwake(ctx context.Context, live func() []liveSession, every time.Duration, log io.Writer) {
+// sleep and the screen may still lock) while any Claude session is live and
+// enabled() says so, and releases it otherwise. -w ties it to this process, so
+// a crash releases it.
+func keepAwake(ctx context.Context, live func() []liveSession, enabled func() bool, every time.Duration, log io.Writer) {
 	var cmd *exec.Cmd
 	release := func() {
 		if cmd != nil && cmd.Process != nil {
@@ -479,7 +587,7 @@ func keepAwake(ctx context.Context, live func() []liveSession, every time.Durati
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
-		want := len(live()) > 0
+		want := enabled() && len(live()) > 0
 		switch {
 		case want && cmd == nil:
 			c, err := serveCaffeinate()
@@ -558,7 +666,7 @@ func runServeDaemon(home string, port int, getenv func(string) string, out io.Wr
 	s := newServer(home, secret, getenv)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
-	go keepAwake(ctx, s.live, 15*time.Second, out)
+	go keepAwake(ctx, s.live, func() bool { return serveKeepAwakeOn(home) && serveOnHomeNetwork(home) }, 5*time.Second, out)
 
 	srv := &http.Server{Handler: s.handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
@@ -635,6 +743,9 @@ func runServe(args []string, home string, getenv func(string) string, out io.Wri
 	if len(args) > 0 {
 		sub, args = args[0], args[1:]
 	}
+	if sub == "awake" {
+		return runServeAwake(args, home, out)
+	}
 	port, binary := serveDefaultPort, ""
 	for i := 0; i < len(args); i++ {
 		switch {
@@ -664,7 +775,13 @@ func runServe(args []string, home string, getenv func(string) string, out io.Wri
 		if serveProbe(home, st, 500*time.Millisecond) {
 			state = "listening"
 		}
-		fmt.Fprintf(out, "entire-tail serve: pid %d, port %d, started %s, %s\n", st.Pid, st.Port, st.Started, state)
+		awake := "on"
+		if !serveKeepAwakeOn(home) {
+			awake = "off"
+		} else if !serveOnHomeNetwork(home) {
+			awake = "off (away from home)"
+		}
+		fmt.Fprintf(out, "entire-tail serve: pid %d, port %d, started %s, %s, keep-awake %s\n", st.Pid, st.Port, st.Started, state, awake)
 		return nil
 	case "secret":
 		s, err := loadOrCreateSecret(home)
@@ -715,5 +832,38 @@ func runServe(args []string, home string, getenv func(string) string, out io.Wri
 		fmt.Fprintf(out, "entire-tail serve: LaunchAgent removed and stopped (%s)\n", path)
 		return nil
 	}
-	return fmt.Errorf("serve: unknown subcommand %q (want start|status|secret|install|uninstall)", sub)
+	return fmt.Errorf("serve: unknown subcommand %q (want start|status|secret|awake|install|uninstall)", sub)
+}
+
+// runServeAwake is `serve awake [on|off|home]`; with no argument it flips the
+// current setting, and `home` records the current router as home. The daemon
+// picks a change up within one tick (5s).
+func runServeAwake(args []string, home string, out io.Writer) error {
+	on := !serveKeepAwakeOn(home)
+	if len(args) > 0 {
+		switch args[0] {
+		case "home":
+			mac, err := addServeHomeNetwork(home)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "entire-tail serve: home network recorded (router %s); keep-awake is off on any other network\n", mac)
+			return nil
+		case "on":
+			on = true
+		case "off":
+			on = false
+		default:
+			return fmt.Errorf("serve awake: want on, off or home, got %q", args[0])
+		}
+	}
+	if err := setServeKeepAwake(home, on); err != nil {
+		return err
+	}
+	if on {
+		fmt.Fprintln(out, "entire-tail serve: keep-awake on (the Mac stays awake while a Claude session is live)")
+	} else {
+		fmt.Fprintln(out, "entire-tail serve: keep-awake off (the Mac may sleep; serve keeps running)")
+	}
+	return nil
 }

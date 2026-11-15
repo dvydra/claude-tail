@@ -217,7 +217,7 @@ func TestKeepAwakeFollowsLiveSessions(t *testing.T) {
 				return []liveSession{{}}
 			}
 			return nil
-		}, 10*time.Millisecond, &log)
+		}, func() bool { return true }, 10*time.Millisecond, &log)
 		close(done)
 	}()
 	time.Sleep(60 * time.Millisecond)
@@ -229,6 +229,117 @@ func TestKeepAwakeFollowsLiveSessions(t *testing.T) {
 	<-done
 	if n := started.Load(); n != 2 {
 		t.Fatalf("started %d times, want 2 (hold, release, hold again)", n)
+	}
+}
+
+func TestKeepAwakeOffReleasesWhileLive(t *testing.T) {
+	var started, alive atomic.Int32
+	old := serveCaffeinate
+	serveCaffeinate = func() (*exec.Cmd, error) {
+		started.Add(1)
+		alive.Store(1)
+		cmd := exec.Command("sleep", "30")
+		return cmd, cmd.Start()
+	}
+	defer func() { serveCaffeinate = old }()
+
+	var on atomic.Bool
+	on.Store(true)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	var log bytes.Buffer
+	go func() {
+		keepAwake(ctx, func() []liveSession { return []liveSession{{}} }, on.Load, 10*time.Millisecond, &log)
+		close(done)
+	}()
+	time.Sleep(60 * time.Millisecond)
+	on.Store(false)
+	time.Sleep(60 * time.Millisecond)
+	cancel()
+	<-done
+	if n := started.Load(); n != 1 {
+		t.Fatalf("started %d times, want 1", n)
+	}
+	if !strings.Contains(log.String(), "released keep-awake") {
+		t.Fatalf("turning it off did not release:\n%s", log.String())
+	}
+}
+
+func TestServeAwakeToggle(t *testing.T) {
+	home := t.TempDir()
+	run := func(args ...string) string {
+		var out bytes.Buffer
+		if err := runServe(append([]string{"awake"}, args...), home, os.Getenv, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	if !serveKeepAwakeOn(home) {
+		t.Fatal("keep-awake should default to on")
+	}
+	if got := run(); !strings.Contains(got, "off") || serveKeepAwakeOn(home) {
+		t.Fatalf("bare toggle from on: %q on=%v", got, serveKeepAwakeOn(home))
+	}
+	if run(); !serveKeepAwakeOn(home) {
+		t.Fatal("bare toggle from off should turn it on")
+	}
+	if run("off"); serveKeepAwakeOn(home) {
+		t.Fatal("awake off")
+	}
+	if run("off"); serveKeepAwakeOn(home) {
+		t.Fatal("awake off twice should stay off")
+	}
+	if run("on"); !serveKeepAwakeOn(home) {
+		t.Fatal("awake on")
+	}
+	var out bytes.Buffer
+	if err := runServe([]string{"awake", "maybe"}, home, os.Getenv, &out); err == nil {
+		t.Fatal("want an error for an unknown value")
+	}
+}
+
+func TestParseRouterMAC(t *testing.T) {
+	global := "<dictionary> {\n  PrimaryInterface : en0\n  PrimaryService : 4BC1F41F-E485\n  Router : 192.168.1.1\n}\n"
+	if svc := scutilField(global, "PrimaryService"); svc != "4BC1F41F-E485" {
+		t.Fatalf("service %q", svc)
+	}
+	svc := "<dictionary> {\n  NetworkSignature : IPv4.Router=192.168.1.1;IPv4.RouterHardwareAddress=74:AC:b9:54:9b:ab\n  Router : 192.168.1.1\n}\n"
+	if mac := parseRouterMAC(svc); mac != "74:ac:b9:54:9b:ab" {
+		t.Fatalf("mac %q", mac)
+	}
+	if mac := parseRouterMAC("<dictionary> {\n  Router : 10.0.0.1\n}\n"); mac != "" {
+		t.Fatalf("no signature gave %q", mac)
+	}
+}
+
+func TestServeAwakeHomeNetwork(t *testing.T) {
+	home := t.TempDir()
+	mac := "74:ac:b9:54:9b:ab"
+	old := serveGatewayMAC
+	serveGatewayMAC = func() string { return mac }
+	defer func() { serveGatewayMAC = old }()
+
+	if !serveOnHomeNetwork(home) {
+		t.Fatal("with no home recorded, every network counts")
+	}
+	var out bytes.Buffer
+	if err := runServe([]string{"awake", "home"}, home, os.Getenv, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !serveOnHomeNetwork(home) {
+		t.Fatal("the recorded network should be home")
+	}
+	mac = "aa:bb:cc:dd:ee:ff"
+	if serveOnHomeNetwork(home) {
+		t.Fatal("another network is not home")
+	}
+	mac = ""
+	if serveOnHomeNetwork(home) {
+		t.Fatal("no network (lookup failed) is not home")
+	}
+	mac = "74:AC:B9:54:9B:AB"
+	if !serveOnHomeNetwork(home) {
+		t.Fatal("MAC compare should ignore case")
 	}
 }
 
