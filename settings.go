@@ -436,7 +436,8 @@ func settingsContext(info helpInfo) []string {
 		fmt.Sprintf("%-9s %s", "session", info.Session),
 	}
 	if info.Resume != "" {
-		L = append(L, fmt.Sprintf("%-9s %s", "resume", info.Resume))
+		L = append(L, fmt.Sprintf("%-9s %s", "resume", info.Resume),
+			fmt.Sprintf("%-9s %s", "", "press c to copy it"))
 	}
 	return append(L, fmt.Sprintf("%-9s %s (%d..%d of %d)", "backfill", info.Backfill, info.From, info.Total, info.Total))
 }

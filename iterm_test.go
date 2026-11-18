@@ -241,6 +241,11 @@ func TestResumeCommand(t *testing.T) {
 	if len(ctx) < 3 || ctx[2] != "resume    "+info.Resume {
 		t.Errorf("resume row missing or misplaced:\n%s", strings.Join(ctx, "\n"))
 	}
+	// The footer's `c` hint is easy to miss (and clips on a narrow panel), so
+	// the line under the command says how to copy it.
+	if len(ctx) < 4 || !strings.Contains(ctx[3], "c to copy") {
+		t.Errorf("no copy hint under the resume row:\n%s", strings.Join(ctx, "\n"))
+	}
 }
 
 func TestNewWorkspaceScriptPinsSessionID(t *testing.T) {
