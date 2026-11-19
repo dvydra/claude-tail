@@ -264,6 +264,25 @@ func trailsLine(agent Agent, line []byte, c *trailsCursor) []trailsObservation {
 		}
 		c.Seen[id] = true
 		texts = ampTrailEvents(ampExport{Messages: []ampMessage{env.Message}}, c.Fallback)
+	} else if agent == AgentAgy {
+		var ev agyEvent
+		if json.Unmarshal(line, &ev) != nil {
+			return nil
+		}
+		at := parsedTrailTime(ev.CreatedAt, c.Fallback)
+		c.LastActivity = max(c.LastActivity, at)
+		for _, rec := range normalizeAgy(line, time.UTC) {
+			switch rec.Kind {
+			case KindUser:
+				texts = append(texts, trailTextEvent{At: at, Source: "user", Text: rec.Body})
+			case KindAssistant:
+				texts = append(texts, trailTextEvent{At: at, Source: "assistant", Text: rec.Body})
+			case KindToolUse:
+				if rec.Summary != "" {
+					texts = append(texts, trailTextEvent{At: at, Source: "tool input", Text: rec.Summary})
+				}
+			}
+		}
 	} else {
 		var ev claudeEvent
 		if json.Unmarshal(line, &ev) != nil || ev.Message == nil || ev.IsSidechain || (ev.Type != "user" && ev.Type != "assistant") {
@@ -356,7 +375,8 @@ func newTrailsScanDeps(home string) (trailsScanDeps, func()) {
 			tree := buildClaudeTree(home, "", 2, now.Unix(), nil)
 			amp, ampErr := buildAmpTree(home, "", 2, now.Unix(), false)
 			inventoryErr = ampErr
-			today = flattenToday(mergeAgentTrees(tree, amp), localMidnight(now.Unix(), now.Location()), home)
+			merged := mergeAgentTrees(mergeAgentTrees(tree, amp), buildAgyTree(home, "", 2, now.Unix(), false))
+			today = flattenToday(merged, localMidnight(now.Unix(), now.Location()), home)
 			inventoryAt = now
 		}
 		active, available := watcher.snapshot()

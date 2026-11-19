@@ -222,7 +222,8 @@ func paneAgentPIDs(getenv func(string) string) []int {
 	if ownTab == "" || !pickerToolsAvailable() {
 		return nil
 	}
-	return append(siblingPIDs(ownTab, claudeProcs()), siblingPIDs(ownTab, ampProcs())...)
+	pids := append(siblingPIDs(ownTab, claudeProcs()), siblingPIDs(ownTab, ampProcs())...)
+	return append(pids, siblingPIDs(ownTab, agyProcs())...)
 }
 
 // bareStart reports whether nothing on the command line or in the env already
@@ -231,7 +232,7 @@ func paneAgentPIDs(getenv func(string) string) []int {
 func bareStart(cfg Config, agent string) bool {
 	return cfg.FollowSession == "" && !cfg.WaitNew && !cfg.Live &&
 		cfg.Search == "" && len(cfg.Positional) == 0 && cfg.Pick == "auto" &&
-		(agent == "auto" || agent == "claude" || agent == "amp")
+		(agent == "auto" || agent == "claude" || agent == "amp" || agent == "agy")
 }
 
 // resolveClaudeSession maps a pane's claude (its cwd + argv) to a transcript

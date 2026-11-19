@@ -33,7 +33,7 @@ func promptFromMarker(m *pendingMarker) *apiPrompt {
 		return nil
 	}
 	if m.Kind == "question" {
-		qs := claudeParseQuestions(m.Payload)
+		qs := parsePendingQuestions(m.Payload)
 		if len(qs) == 0 {
 			return nil
 		}

@@ -78,7 +78,7 @@ func cwShort(cwd string) string {
 // or no Claude/Amp agent in scope, so the caller falls back to auto-discovery. A
 // workspace selection launches the iTerm layout and exits; quitting exits.
 func runPicker(agents []Agent, home, pwd string, days int, local, cloud bool, theme Theme, claudeBin string) (string, Agent, bool) {
-	if !ttyUsable() || (!slices.Contains(agents, AgentClaude) && !slices.Contains(agents, AgentAmp) && !slices.Contains(agents, AgentCodex)) {
+	if !ttyUsable() || (!slices.Contains(agents, AgentClaude) && !slices.Contains(agents, AgentAmp) && !slices.Contains(agents, AgentCodex) && !slices.Contains(agents, AgentAgy)) {
 		return "", "", false
 	}
 	tree := buildSessionTree(home, pwd, days, time.Now().Unix(), local, cloud)
@@ -149,6 +149,12 @@ func resolveTreeChoice(home, claudeBin string, c treeChoice) (string, bool) {
 				}
 				os.Exit(0)
 			}
+			if c.Agent == AgentAgy {
+				if err := launchNewAgyWorkspace(c.Cwd); err != nil {
+					fmt.Fprintln(os.Stderr, "entire-tail: "+err.Error())
+				}
+				os.Exit(0)
+			}
 			prof := profileByName(home, c.Account)
 			warnMissingToken(prof)
 			if err := launchNewWorkspace(c.Cwd, claudeBin, prof); err != nil {
@@ -171,6 +177,16 @@ func resolveTreeChoice(home, claudeBin string, c treeChoice) (string, bool) {
 		if c.Agent == AgentCodex {
 			if c.Result == treeWorkspace && c.Cwd != "" && isDir(c.Cwd) && itermAvailable() && itermSinglePane() {
 				if err := launchCodexWorkspace(c.Cwd, c.ID, c.Path); err != nil {
+					fmt.Fprintln(os.Stderr, "entire-tail: "+err.Error())
+					return c.Path, true
+				}
+				os.Exit(0)
+			}
+			return c.Path, true
+		}
+		if c.Agent == AgentAgy {
+			if c.Result == treeWorkspace && c.Cwd != "" && isDir(c.Cwd) && itermAvailable() && itermSinglePane() && validSessionID(c.ID) {
+				if err := launchAgyWorkspace(c.Cwd, c.ID); err != nil {
 					fmt.Fprintln(os.Stderr, "entire-tail: "+err.Error())
 					return c.Path, true
 				}

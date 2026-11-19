@@ -165,6 +165,13 @@ func runningAgentPanes(home string) map[string]string {
 			out[uuid] = paneSessionKey(AgentAmp, id)
 		}
 	}
+	for _, p := range agyRunningProcs(home) {
+		uuid := paneUUIDFromSessionID(p.ItermID)
+		if uuid == "" || p.SessionID == "" {
+			continue
+		}
+		out[uuid] = paneSessionKey(AgentAgy, p.SessionID)
+	}
 	return out
 }
 

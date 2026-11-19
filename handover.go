@@ -261,12 +261,12 @@ func writeManifestTemp(m handoverManifest) (string, error) {
 
 // ── orchestration (driver) ────────────────────────────────────────────────────
 
-// todaysSessions enumerates Claude and Amp sessions with activity since local
-// midnight (a 2-day crawl window is cheap and safely spans midnight).
+// todaysSessions enumerates Claude, Amp, and Antigravity sessions with activity
+// since local midnight (a 2-day crawl window is cheap and safely spans midnight).
 func todaysSessions(home string, now int64, loc *time.Location) []handoverItem {
 	tree := buildClaudeTree(home, "", 2, now, claudeLiveCwds(home))
 	amp, _ := buildAmpTree(home, "", 2, now, false)
-	tree = mergeAgentTrees(tree, amp)
+	tree = mergeAgentTrees(mergeAgentTrees(tree, amp), buildAgyTree(home, "", 2, now, false))
 	return flattenToday(tree, localMidnight(now, loc), home)
 }
 
@@ -277,7 +277,7 @@ func runHandover(cfg Config) {
 
 	items := todaysSessions(home, now, loc)
 	if len(items) == 0 {
-		fmt.Fprintln(os.Stderr, "entire-tail: no Claude or Amp sessions with activity today.")
+		fmt.Fprintln(os.Stderr, "entire-tail: no Claude, Amp, or Antigravity sessions with activity today.")
 		return
 	}
 
@@ -328,6 +328,12 @@ func runHandover(cfg Config) {
 		}
 		return
 	}
+	if cfg.Agent == "agy" {
+		if err := launchAgyHandover(path); err != nil {
+			fmt.Fprintln(os.Stderr, "entire-tail: "+err.Error())
+		}
+		return
+	}
 	agentBin := resolveClaudeBin(cfg, exec.LookPath, os.Stderr)
 	if err := launchClaude(path, agentBin); err != nil {
 		fmt.Fprintln(os.Stderr, "entire-tail: "+err.Error())
@@ -342,6 +348,15 @@ func launchAmpHandover(manifestPath string) error {
 	}
 	fmt.Fprintln(os.Stderr, "entire-tail: launching amp to write the handover docs…")
 	return syscall.Exec(path, []string{"amp", handoverPrompt(manifestPath)}, os.Environ())
+}
+
+func launchAgyHandover(manifestPath string) error {
+	path, err := exec.LookPath("agy")
+	if err != nil {
+		return errors.New("agy not found on PATH")
+	}
+	fmt.Fprintln(os.Stderr, "entire-tail: launching agy to write the handover docs…")
+	return syscall.Exec(path, []string{"agy", "-i", handoverPrompt(manifestPath)}, os.Environ())
 }
 
 func handoverPrompt(manifestPath string) string {

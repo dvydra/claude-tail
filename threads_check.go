@@ -39,7 +39,8 @@ func defaultThreadCheckDeps(home string) threadCheckDeps {
 		Run: defaultWTFScanDeps().Run,
 		Live: func() []liveSession {
 			out := collectLiveSessions(liveRoots(home), pidAlive)
-			return append(out, lightLiveAmpSessions()...)
+			out = append(out, lightLiveAmpSessions()...)
+			return append(out, collectLiveAgySessions(home)...)
 		},
 		Home:   home,
 		Exists: isDir,

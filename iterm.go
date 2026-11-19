@@ -126,8 +126,19 @@ func launchTailWorkspace(cfg Config, agent Agent, home, cur, pwd string) error {
 			return err
 		}
 		w = ampWorkspaceScript(cwd, id, selfPath(), bin, true)
+	case agent == AgentAgy && validSessionID(id):
+		if agyCwd := agyCwdForID(agyRoot(home), id); agyCwd != "" && isDir(agyCwd) {
+			cwd = agyCwd
+		} else {
+			cwd = pwd
+		}
+		bin, err := exec.LookPath("agy")
+		if err != nil {
+			return err
+		}
+		w = agyWorkspaceScript(cwd, id, selfPath(), bin, true)
 	default:
-		return errors.New("workspace requires a resumable Claude or Amp session")
+		return errors.New("workspace requires a resumable Claude, Amp, or Antigravity session")
 	}
 	if !isDir(cwd) {
 		return errors.New("session working directory is unavailable")
@@ -362,6 +373,43 @@ func codexWorkspaceScript(cwd, id, rollout, self, bin string, inPlace bool) work
 	if id != "" {
 		a += " resume " + shQuote(id)
 		b += " --no-pick " + shQuote(rollout)
+	} else {
+		b += " --wait-new"
+	}
+	return workspaceLaunch{Script: splitScript(a, b, cd, inPlace), Agent: a, Tail: b, Shell: cd, InPlace: inPlace}
+}
+
+// launchNewAgyWorkspace is the tree's `y`: a fresh `agy` beside a tail waiting
+// for the new conversation in cwd. Launches plain `agy` so settings.json is
+// respected.
+func launchNewAgyWorkspace(cwd string) error {
+	bin, err := exec.LookPath("agy")
+	if err != nil {
+		return errors.New("agy is not installed or not on PATH")
+	}
+	return startWorkspace(agyWorkspaceScript(cwd, "", selfPath(), bin, itermSinglePane()))
+}
+
+// launchAgyWorkspace is the tree's ⏎ on an Antigravity row: `agy --conversation
+// <id>` beside a tail pinned to that conversation id.
+func launchAgyWorkspace(cwd, id string) error {
+	bin, err := exec.LookPath("agy")
+	if err != nil {
+		return errors.New("agy is not installed or not on PATH")
+	}
+	return startWorkspace(agyWorkspaceScript(cwd, id, selfPath(), bin, true))
+}
+
+// agyWorkspaceScript lays out pane A (agy) and pane B (its tail). With an id it
+// resumes that conversation and follows it by id; without one it starts a fresh
+// session and the tail waits for the new conversation in cwd.
+func agyWorkspaceScript(cwd, id, self, bin string, inPlace bool) workspaceLaunch {
+	cd := "cd " + shQuote(cwd)
+	a := cd + " && " + shQuote(bin)
+	b := cd + " && " + shQuote(self) + " --agent agy"
+	if id != "" {
+		a += " --conversation " + shQuote(id)
+		b += " --follow-session " + shQuote(id)
 	} else {
 		b += " --wait-new"
 	}

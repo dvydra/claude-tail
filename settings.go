@@ -342,8 +342,11 @@ func settingsRowsFor(info helpInfo, home string) []settingRow {
 		rows = append(rows,
 			settingRow{ID: setHooks, Label: "prompt hooks", Value: installedOrNot(hookInstalledFor(home)), Note: "writes ~/.claude/settings.json", Confirm: true},
 			settingRow{ID: setTap, Label: "api tap", Value: runningOrNot(tapBaseURL(home) != ""), Note: "launchd agent", Confirm: true})
+	} else if agent == AgentAgy {
+		rows = append(rows,
+			settingRow{ID: setHooks, Label: "prompt hooks", Value: installedOrNot(agyHookInstalledFor(home)), Note: "writes ~/.gemini/config/hooks.json", Confirm: true})
 	}
-	if agent == AgentClaude || agent == AgentAmp {
+	if agent == AgentClaude || agent == AgentAmp || agent == AgentAgy {
 		rows = append(rows, settingRow{ID: setPaneLink, Label: "pane link", Value: paneLinkRowValue(home), Note: "iTerm tab follow", Confirm: true})
 	}
 	return rows
@@ -469,6 +472,10 @@ func sessionResume(cfg Config, agent Agent, home, cur string) string {
 			return "amp threads continue " + shQuote(id)
 		}
 		return ""
+	}
+	if agent == AgentAgy {
+		id := sessionIDFromPath(cur)
+		return agyResumeCommand(agyCwdForID(agyRoot(home), id), id)
 	}
 	if agent != AgentClaude {
 		return ""

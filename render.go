@@ -843,7 +843,9 @@ func padNum(n int) string {
 func toolLabelArg(name, summary string) (label, arg string) {
 	label = claudeToolLabel(name)
 	switch name {
-	case "Read", "Edit", "Write", "MultiEdit", "NotebookEdit", "NotebookRead":
+	case "Read", "Edit", "Write", "MultiEdit", "NotebookEdit", "NotebookRead",
+		"read_file", "write_file", "edit_file", "view_file", "view_code_item",
+		"write_to_file", "replace_file_content", "multi_replace_file_content":
 		arg = baseName(summary) // summary is the file path
 	default:
 		arg = summary
@@ -937,22 +939,23 @@ func stripTerminalNoise(s string) string {
 // startup legend. Knows Claude, Codex, and agy tool names.
 func dotColor(name string) string {
 	switch name {
-	case "Read", "NotebookRead", "view_file", "view_code_item":
+	case "Read", "NotebookRead", "view_file", "view_code_item", "read_file":
 		return "\x1b[38;2;125;185;235m"
 	case "LS", "Glob", "list_dir", "list_permissions":
 		return "\x1b[38;2;160;200;240m"
 	case "Grep", "zoekt", "grep_search":
 		return "\x1b[38;2;220;140;230m"
 	case "Write", "Edit", "MultiEdit", "NotebookEdit",
-		"apply_patch", "write_to_file", "replace_file_content", "edit_file":
+		"apply_patch", "write_to_file", "write_file", "replace_file_content",
+		"multi_replace_file_content", "edit_file":
 		return "\x1b[38;2;125;215;145m"
 	case "Bash", "exec_command", "shell", "local_shell_call", "run_command":
 		return "\x1b[38;2;240;200;110m"
 	case "WebFetch", "WebSearch", "search_web", "read_url_content", "view_image":
 		return "\x1b[38;2;110;220;220m"
-	case "Task", "Agent":
+	case "Task", "Agent", "invoke_subagent", "define_subagent", "manage_subagents", "send_message", "swarm", "run_workflow":
 		return "\x1b[38;2;205;155;255m"
-	case "TodoWrite", "update_plan":
+	case "TodoWrite", "update_plan", "manage_task", "schedule", "ask_permission":
 		return "\x1b[38;2;150;160;180m"
 	}
 	if strings.HasPrefix(name, "mcp__") {

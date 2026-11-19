@@ -58,7 +58,7 @@ func threadLaunchWith(t thread, f threadFacts, self, claudeBin string, newID fun
 // newest session's account when it was Claude, else the default for id.
 func threadFreshTarget(t thread, env threadLaunchEnv, id string) (cwd, acct, tap string) {
 	sessCwd := ""
-	claude := len(t.Meta.Sessions) > 0 && t.Meta.Sessions[0].Agent != "amp"
+	claude := len(t.Meta.Sessions) > 0 && t.Meta.Sessions[0].Agent != "amp" && t.Meta.Sessions[0].Agent != "agy"
 	if env != nil {
 		if len(t.Meta.Sessions) > 0 {
 			newest := t.Meta.Sessions[0]
@@ -118,6 +118,13 @@ func threadResumeWith(t thread, f threadFacts, self, claudeBin string, env threa
 			bin = "amp"
 		}
 		return ampWorkspaceScript(cwd, newest.ID, self, bin, true), newest, ""
+	}
+	if newest.Agent == "agy" {
+		bin, err := exec.LookPath("agy")
+		if err != nil {
+			bin = "agy"
+		}
+		return agyWorkspaceScript(cwd, newest.ID, self, bin, true), newest, ""
 	}
 	return workspaceScript(cwd, newest.ID, self, paneBin(claudeBin), acct, tap), newest, ""
 }
@@ -381,6 +388,9 @@ func openThread(cfg Config, home, root string, ui threadsUI, slug string, resume
 		if agent == "amp" {
 			return "", "", ""
 		}
+		if agent == "agy" {
+			return "", "", agyCwdForID(agyRoot(home), id)
+		}
 		p := localPathForID(home, id)
 		prof := profileByName(home, profileForPath(home, p))
 		if prof.Name == personalProfile && !personalTokenAvailable() {
@@ -513,6 +523,9 @@ func openAllThreads(cfg Config, home, root string, ui threadsUI, slugs []string)
 	env := func(agent, id string) (string, string, string) {
 		if agent == "amp" {
 			return "", "", ""
+		}
+		if agent == "agy" {
+			return "", "", agyCwdForID(agyRoot(home), id)
 		}
 		p := localPathForID(home, id)
 		prof := profileByName(home, profileForPath(home, p))

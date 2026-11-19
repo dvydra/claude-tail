@@ -55,7 +55,20 @@ Everything downstream is agent-agnostic and consumes only `Record`s.
 
 - `adapter_claude.go` / `adapter_amp.go` / `adapter_codex.go` / `adapter_agy.go` / `adapter_entire.go` — `normalize(line) []Record`
   (`adapter_entire.go` handles entire's own transcript format — top-level
-  `content`/`ts` — used for reconstructed cloud-only sessions)
+  `content`/`ts` — used for reconstructed cloud-only sessions; `adapter_agy.go`
+  handles modern `agy` tools including `read_file`/`write_file`/`multi_replace_file_content`/
+  `ask_question`/`invoke_subagent`, `Done` on tool-less `DONE` `PLANNER_RESPONSE`,
+  `MsgID`, rich `ToolResult` output, `ERROR_MESSAGE`/`SYSTEM_MESSAGE` task notes,
+  and `markPastes`)
+- `agy_tree.go` / `agy_proc.go` — first-class Antigravity (`agy`) support:
+  `buildAgyTree` (glyph `Y`, hotkey `y` launching plain `agy` respecting
+  `~/.gemini/antigravity-cli/settings.json`, resume via `agy --conversation <id>`),
+  metadata from `cache/conversation_metadata.json` + `last_conversations.json`
+  (model/tokens/cwd/subagent exclusion), exact live process join via `ps` + `lsof`
+  (`presence/<uuid>.lock` → `conversations/<uuid>.db` fallback) for `--live`,
+  `adopt`, `nearby`, `Ctrl-T` send mode, `panelink`, `layout`/`restore`, local
+  `--search`, `→` subagent focus from `invoke_subagent` results, `~/.gemini/config/hooks.json`
+  pending-question hooks, and `handover`/`trails`/`wtf`/`threads`/`serve` integration
 - `reconstruct.go` — recovers a cloud-only session's transcript (not under
   `~/.claude`) from its repo's local `refs/entire/checkpoints/**` git objects
   (`git grep` the session id → largest `transcript.jsonl` → temp file), so search

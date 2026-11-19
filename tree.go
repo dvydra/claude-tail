@@ -754,6 +754,8 @@ func updateTree(ui treeUI, k treeKey, r rune) treeUI {
 			ui.startNewWorkspace(AgentAmp, "")
 		case 'x', 'X':
 			ui.startNewWorkspace(AgentCodex, "")
+		case 'y', 'Y':
+			ui.startNewWorkspace(AgentAgy, "")
 		case '@':
 			// Same workspace, second account. A separate key rather than inferring
 			// the account from the cursor: `n` must keep meaning exactly what it
@@ -1019,6 +1021,8 @@ func agentMark(agent Agent) string {
 		return "A "
 	case AgentCodex:
 		return "X "
+	case AgentAgy:
+		return "Y "
 	default:
 		return "  "
 	}
@@ -1075,7 +1079,7 @@ func renderRow(ui treeUI, i int) string {
 }
 
 func composeHeader() string {
-	return "  AGENT SESSIONS  ↑↓ · → expand · ⏎ workspace↗ · i info · t tail · c Claude↗ · a Amp↗ · x Codex↗ · @ personal↗ · / filter · q"
+	return "  AGENT SESSIONS  ↑↓ · → expand · ⏎ workspace↗ · i info · t tail · c Claude↗ · a Amp↗ · x Codex↗ · y agy↗ · @ personal↗ · / filter · q"
 }
 
 func composeFooter(ui treeUI) string {

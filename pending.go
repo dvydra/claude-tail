@@ -52,9 +52,18 @@ func parsePendingMarker(b []byte) (*pendingMarker, bool) {
 // JSONL record's tool_input are structurally the same {questions:[...]} shape
 // but are never byte-identical (the JSONL side carries a tool_use id the hook
 // payload doesn't), so a raw-byte hash would never match.
+// parsePendingQuestions parses a question marker payload from either Claude
+// (AskUserQuestion tool_input) or Antigravity (ask_question toolCall.args).
+func parsePendingQuestions(raw json.RawMessage) []QuestionItem {
+	if qs := claudeParseQuestions(raw); len(qs) > 0 {
+		return qs
+	}
+	return agyParseQuestions(raw)
+}
+
 func contentKey(m *pendingMarker) string {
 	if m.Kind == "question" {
-		return "question:" + questionsContentKey(claudeParseQuestions(m.Payload))
+		return "question:" + questionsContentKey(parsePendingQuestions(m.Payload))
 	}
 	sum := sha256.Sum256(m.Payload)
 	return m.Kind + ":" + hex.EncodeToString(sum[:8])

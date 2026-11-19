@@ -130,7 +130,7 @@ func paneRole(procs []psProc) string {
 		switch procName(p.Comm) {
 		case "entire-tail":
 			return "tail"
-		case "claude", "amp":
+		case "claude", "amp", "agy":
 			role = "agent"
 		}
 	}

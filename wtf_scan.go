@@ -1145,6 +1145,41 @@ func ampTrailEvents(export ampExport, observedAt int64) []trailTextEvent {
 	return events
 }
 
+func agyTrailEvents(path string, observedAt int64) ([]trailTextEvent, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
+	var events []trailTextEvent
+	for sc.Scan() {
+		line := sc.Bytes()
+		var ev agyEvent
+		if json.Unmarshal(line, &ev) != nil {
+			continue
+		}
+		at := parsedTrailTime(ev.CreatedAt, observedAt)
+		for _, rec := range normalizeAgy(line, time.UTC) {
+			switch rec.Kind {
+			case KindUser:
+				events = append(events, trailTextEvent{At: at, Source: "user", Text: rec.Body})
+			case KindAssistant:
+				events = append(events, trailTextEvent{At: at, Source: "assistant", Text: rec.Body})
+			case KindToolUse:
+				if rec.Summary != "" {
+					events = append(events, trailTextEvent{At: at, Source: "tool input", Text: rec.Summary})
+				}
+			}
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return nil, err
+	}
+	return events, nil
+}
+
 func transcriptTrailEvents(session wtfSession, home string, observedAt int64) ([]trailTextEvent, error) {
 	switch session.Agent {
 	case AgentClaude:
@@ -1163,6 +1198,16 @@ func transcriptTrailEvents(session wtfSession, home string, observedAt int64) ([
 			return nil, fmt.Errorf("amp transcript %s: %w", session.ID, err)
 		}
 		return ampTrailEvents(export, observedAt), nil
+	case AgentAgy:
+		path := session.Transcript
+		if path == "" {
+			path = agyTranscriptPath(agyRoot(home), session.ID)
+		}
+		events, err := agyTrailEvents(filepath.Clean(path), observedAt)
+		if err != nil {
+			return nil, fmt.Errorf("agy transcript %s: %w", session.ID, err)
+		}
+		return events, nil
 	default:
 		return nil, nil
 	}

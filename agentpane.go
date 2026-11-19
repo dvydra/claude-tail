@@ -20,19 +20,28 @@ func agentPaneFor(home string, agent Agent, threadID, cur string) string {
 		return ""
 	}
 	tab := itermTab(os.Getenv("ITERM_SESSION_ID"))
-	if agent != AgentAmp {
+	switch agent {
+	case AgentClaude:
 		sessionOf := claudeSessionOf(home, psCommand)
 		return tabAgentPane(tab, cur, claudeProcs(), func(p claudeProc) string {
 			return sessionOf(p.pid)
 		})
+	case AgentAmp:
+		return tabAgentPane(tab, threadID, ampProcs(), func(p claudeProc) string {
+			files, err := exec.Command("lsof", "-a", "-p", strconv.Itoa(p.pid), "-Fn").Output()
+			if err != nil {
+				return ""
+			}
+			return ampThreadIDFromLsof(files)
+		})
+	case AgentAgy:
+		return tabAgentPane(tab, threadID, agyProcs(), func(p claudeProc) string {
+			id, _ := agySessionIDForPID(home, p.pid)
+			return id
+		})
+	default:
+		return ""
 	}
-	return tabAgentPane(tab, threadID, ampProcs(), func(p claudeProc) string {
-		files, err := exec.Command("lsof", "-a", "-p", strconv.Itoa(p.pid), "-Fn").Output()
-		if err != nil {
-			return ""
-		}
-		return ampThreadIDFromLsof(files)
-	})
 }
 
 // tabAgentPane picks the iTerm session to type into: an agent in OUR tab, and

@@ -76,6 +76,54 @@ func discoverSubagents(mainPath string) []subagentChannel {
 	return chans
 }
 
+// discoverAgySubagents enumerates the subagent transcripts spawned by an agy
+// conversation (recorded in its invoke_subagent result steps), ordered by spawn
+// time (oldest first).
+func discoverAgySubagents(home, mainPath string) []subagentChannel {
+	info := agyInspectTranscript(mainPath, 0)
+	if len(info.Subagents) == 0 {
+		return nil
+	}
+	root := agyRoot(home)
+	seen := map[string]bool{}
+	var chans []subagentChannel
+	for _, sub := range info.Subagents {
+		if sub.ID == "" || seen[sub.ID] {
+			continue
+		}
+		seen[sub.ID] = true
+		p := agyTranscriptPath(root, sub.ID)
+		if !isFile(p) {
+			continue
+		}
+		spawnTs := int64(0)
+		if !sub.Start.IsZero() {
+			spawnTs = sub.Start.Unix()
+		} else {
+			spawnTs = firstRecordTS(p)
+		}
+		desc := sub.Role
+		if desc == "" {
+			desc = "subagent " + shortID(sub.ID)
+		}
+		chans = append(chans, subagentChannel{
+			Agent:       AgentAgy,
+			AgentID:     sub.ID,
+			Description: desc,
+			AgentType:   sub.Type,
+			Path:        p,
+			SpawnTs:     spawnTs,
+		})
+	}
+	sort.SliceStable(chans, func(i, j int) bool {
+		if chans[i].SpawnTs != chans[j].SpawnTs {
+			return chans[i].SpawnTs < chans[j].SpawnTs
+		}
+		return chans[i].Path < chans[j].Path
+	})
+	return chans
+}
+
 func readSubagentMeta(path string) (subagentMeta, bool) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -125,16 +173,24 @@ func lastRecordTS(path string) int64 {
 	return recordEpoch(lines[len(lines)-1])
 }
 
-// recordEpoch parses the "timestamp" field of a Claude JSONL line to unix
-// seconds; 0 when absent/unparseable.
+// recordEpoch parses the "timestamp" or "created_at" field of a JSONL line to
+// unix seconds; 0 when absent/unparseable.
 func recordEpoch(line []byte) int64 {
 	var ev struct {
 		Timestamp string `json:"timestamp"`
+		CreatedAt string `json:"created_at"`
 	}
-	if json.Unmarshal(line, &ev) != nil || ev.Timestamp == "" {
+	if json.Unmarshal(line, &ev) != nil {
 		return 0
 	}
-	t, err := time.Parse(time.RFC3339, ev.Timestamp)
+	raw := ev.Timestamp
+	if raw == "" {
+		raw = ev.CreatedAt
+	}
+	if raw == "" {
+		return 0
+	}
+	t, err := time.Parse(time.RFC3339, raw)
 	if err != nil {
 		return 0
 	}

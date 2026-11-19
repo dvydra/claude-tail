@@ -354,7 +354,7 @@ func TestLiveBlockLinesIdleUsesStatusAge(t *testing.T) {
 
 func TestRenderLiveEmptyStates(t *testing.T) {
 	got := renderLive(liveUI{Width: 60, Height: 20})
-	if !strings.Contains(got, "no live Claude or Amp sessions") {
+	if !strings.Contains(got, "no live Claude, Amp, or Antigravity sessions") {
 		t.Errorf("empty state missing:\n%s", got)
 	}
 	got = renderLive(liveUI{Width: 60, Height: 20, NoRegistry: true})
@@ -362,12 +362,16 @@ func TestRenderLiveEmptyStates(t *testing.T) {
 		t.Errorf("no-registry state should name the version requirement:\n%s", got)
 	}
 	got = renderLive(liveUI{Width: 60, Height: 20, Filter: AgentClaude})
-	if !strings.Contains(got, "no live Claude sessions") || strings.Contains(got, "Amp") {
+	if !strings.Contains(got, "no live Claude sessions") || strings.Contains(got, "Amp") || strings.Contains(got, "Antigravity") {
 		t.Errorf("Claude-only empty state mentions the wrong agent:\n%s", got)
 	}
 	got = renderLive(liveUI{Width: 60, Height: 20, Filter: AgentAmp, NoRegistry: true})
 	if !strings.Contains(got, "no Amp activity source") || strings.Contains(got, "Claude") {
 		t.Errorf("Amp-only unavailable state mentions the wrong agent:\n%s", got)
+	}
+	got = renderLive(liveUI{Width: 60, Height: 20, Filter: AgentAgy})
+	if !strings.Contains(got, "no live Antigravity sessions") || strings.Contains(got, "Claude") {
+		t.Errorf("Agy-only empty state mentions the wrong agent:\n%s", got)
 	}
 }
 

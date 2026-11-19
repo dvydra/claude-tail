@@ -18,10 +18,10 @@ import (
 // `command`, from the same builders `⏎` uses.
 
 type restoreEnv struct {
-	Home, Self, ClaudeBin, AmpBin, TapEnv string
-	PathForID                             func(string) string
-	DirExists                             func(string) bool
-	Running                               func(string) bool // session key (paneSessionKey) → an agent already runs it
+	Home, Self, ClaudeBin, AmpBin, AgyBin, TapEnv string
+	PathForID                                     func(string) string
+	DirExists                                     func(string) bool
+	Running                                       func(string) bool // session key (paneSessionKey) → an agent already runs it
 }
 
 // restoreTab is one tab to open. Skip non-empty means it is reported, not
@@ -53,6 +53,16 @@ func planTab(t layoutTab, env restoreEnv) restoreTab {
 	case t.Agent == AgentAmp && validAmpThreadID(t.Session):
 		w := ampWorkspaceScript(cwd, t.Session, env.Self, env.AmpBin, false)
 		return restoreTab{Label: tildify(cwd, env.Home) + " · " + t.Session, Agent: w.Agent, Tail: w.Tail, Shell: w.Shell}
+	case t.Agent == AgentAgy && validSessionID(t.Session):
+		if p := agyTranscriptPath(agyRoot(env.Home), t.Session); !isFile(p) {
+			return restoreTab{Label: tildify(t.Cwd, env.Home) + " · " + shortID(t.Session), Skip: "transcript missing"}
+		}
+		bin := env.AgyBin
+		if bin == "" {
+			bin = "agy"
+		}
+		w := agyWorkspaceScript(cwd, t.Session, env.Self, bin, false)
+		return restoreTab{Label: tildify(cwd, env.Home) + " · " + shortID(t.Session), Agent: w.Agent, Tail: w.Tail, Shell: w.Shell}
 	}
 	return restoreTab{Label: tildify(cwd, env.Home) + " · shell", Shell: "cd " + shQuote(cwd)}
 }
@@ -158,6 +168,9 @@ var (
 		for _, s := range collectLiveAmpSessions(home) {
 			out[paneSessionKey(AgentAmp, s.SessionID)] = true
 		}
+		for _, s := range collectLiveAgySessions(home) {
+			out[paneSessionKey(AgentAgy, s.SessionID)] = true
+		}
 		return out
 	}
 	restoreOwnTTY = func() string {
@@ -248,6 +261,7 @@ func runRestore(args []string, cfg Config, home string, in io.Reader, out io.Wri
 		Home: home, Self: selfPath(),
 		ClaudeBin: paneBin(resolveClaudeBin(cfg, exec.LookPath, os.Stderr)),
 		AmpBin:    paneBin("amp"),
+		AgyBin:    paneBin("agy"),
 		TapEnv:    tapEnvPrefix(tapBaseURL(home)),
 		PathForID: func(id string) string { return localPathForID(home, id) },
 		DirExists: isDir,

@@ -79,7 +79,7 @@ func deterministicNeed(home string, s wtfSession) string {
 	}
 	switch marker.Kind {
 	case "question":
-		questions := claudeParseQuestions(marker.Payload)
+		questions := parsePendingQuestions(marker.Payload)
 		if len(questions) > 0 && strings.TrimSpace(questions[0].Question) != "" {
 			return "Waiting for Daniel: " + strings.TrimSpace(questions[0].Question)
 		}

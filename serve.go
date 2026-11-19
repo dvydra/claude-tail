@@ -136,13 +136,24 @@ func newServer(home, secret string, getenv func(string) string) *server {
 		home: home, secret: secret, loc: time.Local, now: time.Now, poll: 500 * time.Millisecond,
 	}
 	s.cache = newRecordCache(s.loc)
-	s.live = func() []liveSession { l, _ := buildLiveSessions(home); return l }
+	s.live = func() []liveSession {
+		l, _ := buildLiveSessions(home)
+		return append(l, collectLiveAgySessions(home)...)
+	}
 	s.recent = func(now int64) []treeSession {
 		var out []treeSession
 		for _, f := range buildClaudeTree(home, home, 2, now, nil).Folders {
 			for _, ss := range f.Sessions {
 				if ss.cwd == "" {
 					ss.cwd = f.Cwd
+				}
+				out = append(out, ss)
+			}
+		}
+		for _, f := range buildAgyTree(home, home, 2, now, false).Folders {
+			for _, ss := range f.Sessions {
+				if ss.cwd == "" {
+					ss.cwd = f.Dir
 				}
 				out = append(out, ss)
 			}
@@ -185,7 +196,7 @@ func newServer(home, secret string, getenv func(string) string) *server {
 	return s
 }
 
-// serveTranscriptPath finds a Claude session's transcript under any account.
+// serveTranscriptPath finds a Claude or Antigravity session's transcript.
 func serveTranscriptPath(home, id string) string {
 	if !validSessionID(id) {
 		return ""
@@ -194,7 +205,13 @@ func serveTranscriptPath(home, id string) string {
 	for _, projects := range claudeProjectsRoots(home) {
 		patterns = append(patterns, filepath.Join(projects, "*", id+".jsonl"))
 	}
-	return newestAcross(patterns)
+	if p := newestAcross(patterns); p != "" {
+		return p
+	}
+	if p := agyTranscriptPath(agyRoot(home), id); isFile(p) {
+		return p
+	}
+	return ""
 }
 
 func (s *server) handler() http.Handler {

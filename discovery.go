@@ -145,17 +145,57 @@ func dirHasSessions(dir string) bool {
 	return newestGlob(filepath.Join(dir, "*.jsonl")) != ""
 }
 
-// findSessionAgy resolves the agy transcript for pwd via the cwd→id cache,
-// falling back to the global newest transcript.
+// findSessionAgy resolves the agy transcript for pwd: exact cwd via
+// last_conversations.json or conversation_metadata.json, then nearest same-tree
+// ancestor/descendant, then global newest non-internal transcript.
 func findSessionAgy(home, pwd string) string {
 	root := agyRoot(home)
 	if !isDir(filepath.Join(root, "brain")) {
 		return ""
 	}
+	meta := loadAgyMetadata(root)
+	cleanPwd := filepath.Clean(pwd)
+
+	// 1. Exact cwd via last_conversations.json.
 	if id := agyConversationID(root, pwd); id != "" {
-		if t := agyTranscriptPath(root, id); isFile(t) {
-			return t
+		if m, ok := meta[id]; !ok || !m.IsInternal {
+			if t := agyTranscriptPath(root, id); isFile(t) {
+				return t
+			}
 		}
+	}
+
+	paths := newestGlobAll(agyTranscriptPath(root, "*"))
+	// 2. Exact cwd via conversation_metadata.json.
+	for _, p := range paths {
+		id := agySessionIDFromPath(p)
+		if m, ok := meta[id]; ok && !m.IsInternal && m.Cwd != "" && filepath.Clean(m.Cwd) == cleanPwd {
+			return p
+		}
+	}
+	// 3. Same-tree ancestor or descendant cwd.
+	for _, anc := range claudeAncestors(home, cleanPwd) {
+		for _, p := range paths {
+			id := agySessionIDFromPath(p)
+			if m, ok := meta[id]; ok && !m.IsInternal && m.Cwd != "" && filepath.Clean(m.Cwd) == anc {
+				return p
+			}
+		}
+	}
+	prefix := cleanPwd + string(os.PathSeparator)
+	for _, p := range paths {
+		id := agySessionIDFromPath(p)
+		if m, ok := meta[id]; ok && !m.IsInternal && strings.HasPrefix(filepath.Clean(m.Cwd), prefix) {
+			return p
+		}
+	}
+	// 4. Global newest non-internal transcript.
+	for _, p := range paths {
+		id := agySessionIDFromPath(p)
+		if m, ok := meta[id]; ok && m.IsInternal {
+			continue
+		}
+		return p
 	}
 	return newestGlob(agyTranscriptPath(root, "*"))
 }
@@ -353,14 +393,32 @@ func cwdMismatchNote(agent Agent, session, home, pwd string, scanner *codexScann
 			return "no Codex session for " + pwd + " — using global latest (cwd=" + sessCwd + ")."
 		}
 	case AgentAgy:
-		// Conversation id is the brain/<id> dir, three levels above the
-		// transcript file. The note fires unless the cwd's expected id matches
-		// (an empty expected never equals a real id, so this one test covers
-		// both "no mapping" and "mismatched mapping").
-		sessID := filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(session))))
-		if agyConversationID(agyRoot(home), pwd) != sessID {
-			return "no Antigravity session for " + pwd + " — using global latest."
+		root := agyRoot(home)
+		sessID := agySessionIDFromPath(session)
+		if sessID == "" {
+			sessID = filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(session))))
 		}
+		if agyConversationID(root, pwd) == sessID {
+			return ""
+		}
+		sessCwd := agyCwdForID(root, sessID)
+		cleanPwd := filepath.Clean(pwd)
+		if sessCwd != "" {
+			cleanSess := filepath.Clean(sessCwd)
+			if cleanSess == cleanPwd {
+				return ""
+			}
+			for _, anc := range claudeAncestors(home, cleanPwd) {
+				if cleanSess == anc {
+					return "no Antigravity session for " + pwd + " — following same-tree dir " + anc + "."
+				}
+			}
+			if strings.HasPrefix(cleanSess, cleanPwd+string(os.PathSeparator)) {
+				return "no Antigravity session for " + pwd + " — following same-tree subdirectory session."
+			}
+			return "no Antigravity session for " + pwd + " — using global latest (cwd=" + sessCwd + ")."
+		}
+		return "no Antigravity session for " + pwd + " — using global latest."
 	}
 	return ""
 }

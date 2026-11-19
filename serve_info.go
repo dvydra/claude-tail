@@ -199,7 +199,7 @@ func searchHits(home, query string, localOnly bool, now int64) []apiSearchHit {
 	tree := buildSearchTree(home, home, query, localOnly, now)
 	for _, f := range tree.Folders {
 		for _, h := range f.Sessions {
-			if h.Agent != AgentClaude || !validSessionID(h.ID) {
+			if (h.Agent != AgentClaude && h.Agent != AgentAgy) || !validSessionID(h.ID) {
 				continue
 			}
 			out = append(out, apiSearchHit{ID: h.ID, Title: h.Snippet, Repo: h.Repo, Updated: h.Mtime,

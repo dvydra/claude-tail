@@ -205,6 +205,126 @@ func hookInstalledFor(home string) bool {
 	return hasHookInstalled(b, hookScriptPath(home))
 }
 
+const agyHookKey = "entire-tail-pending"
+
+func agyHooksPath(home string) string {
+	return filepath.Join(home, ".gemini", "config", "hooks.json")
+}
+
+// mergeAgyHooks adds our PreToolUse/PostToolUse ask_question hook entry to
+// agy's ~/.gemini/config/hooks.json, preserving all other named hooks.
+func mergeAgyHooks(raw []byte, scriptPath string) ([]byte, error) {
+	root := map[string]any{}
+	if len(strings.TrimSpace(string(raw))) > 0 {
+		if err := json.Unmarshal(raw, &root); err != nil {
+			return nil, fmt.Errorf("hooks.json is not valid JSON: %w", err)
+		}
+	}
+	if root == nil {
+		root = map[string]any{}
+	}
+	root[agyHookKey] = map[string]any{
+		"PreToolUse": []any{
+			map[string]any{
+				"matcher": "ask_question",
+				"hooks": []any{
+					map[string]any{"type": "command", "command": hookCommand(scriptPath, "agy-question-set"), "timeout": 5},
+				},
+			},
+		},
+		"PostToolUse": []any{
+			map[string]any{
+				"matcher": "ask_question",
+				"hooks": []any{
+					map[string]any{"type": "command", "command": hookCommand(scriptPath, "agy-question-clear"), "timeout": 5},
+				},
+			},
+		},
+	}
+	return json.MarshalIndent(root, "", "  ")
+}
+
+// unmergeAgyHooks removes our named hook entry from agy's hooks.json.
+func unmergeAgyHooks(raw []byte) ([]byte, error) {
+	root := map[string]any{}
+	if err := json.Unmarshal(raw, &root); err != nil {
+		return nil, err
+	}
+	delete(root, agyHookKey)
+	return json.MarshalIndent(root, "", "  ")
+}
+
+func hasAgyHookInstalled(raw []byte, scriptPath string) bool {
+	root := map[string]any{}
+	if json.Unmarshal(raw, &root) != nil {
+		return false
+	}
+	entry, ok := root[agyHookKey].(map[string]any)
+	if !ok {
+		return false
+	}
+	for _, ev := range []string{"PreToolUse", "PostToolUse"} {
+		if arr, ok := entry[ev].([]any); ok {
+			for _, g := range arr {
+				if groupRefsScript(g, scriptPath) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func agyHookInstalledFor(home string) bool {
+	b, err := os.ReadFile(agyHooksPath(home))
+	if err != nil {
+		return false
+	}
+	return hasAgyHookInstalled(b, hookScriptPath(home))
+}
+
+func installAgyHooks(home string) error {
+	base := filepath.Join(home, ".claude", "entire-tail")
+	if err := os.MkdirAll(filepath.Join(base, "pending"), 0o755); err != nil {
+		return err
+	}
+	sp := hookScriptPath(home)
+	if err := os.WriteFile(sp, pendingHookScript, 0o755); err != nil {
+		return err
+	}
+	hp := agyHooksPath(home)
+	if err := os.MkdirAll(filepath.Dir(hp), 0o755); err != nil {
+		return err
+	}
+	cur, err := os.ReadFile(hp)
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("read %s: %w", hp, err)
+	}
+	if len(cur) > 0 {
+		if err := os.WriteFile(hp+".entire-tail.bak", cur, 0o644); err != nil {
+			return fmt.Errorf("back up %s: %w", hp, err)
+		}
+	}
+	merged, err := mergeAgyHooks(cur, sp)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(hp, merged, 0o644)
+}
+
+func uninstallAgyHooks(home string) error {
+	hp := agyHooksPath(home)
+	cur, err := os.ReadFile(hp)
+	if err != nil {
+		return err
+	}
+	out, err := unmergeAgyHooks(cur)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(hp, out, 0o644)
+}
+
 // offerHookInstall prints the one-time prompt and, on yes, installs. Either way
 // it records the choice so it never asks again. Reads a single line from in.
 func offerHookInstall(home string, in *bufio.Reader) {

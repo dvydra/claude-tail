@@ -136,6 +136,10 @@ var apiErrorMarker = []byte(`"isApiErrorMessage":true`)
 // starts at file offset base into records. It returns the offset just past the
 // last complete line; a trailing partial line is left for the next read.
 func recordsFromBytes(data []byte, base int64, loc *time.Location) ([]apiRecord, int64) {
+	return recordsFromBytesFor(AgentClaude, data, base, loc)
+}
+
+func recordsFromBytesFor(agent Agent, data []byte, base int64, loc *time.Location) ([]apiRecord, int64) {
 	var out []apiRecord
 	pos := base
 	for len(data) > 0 {
@@ -145,8 +149,8 @@ func recordsFromBytes(data []byte, base int64, loc *time.Location) ([]apiRecord,
 		}
 		line := data[:i]
 		end := pos + int64(i) + 1
-		apiErr := bytes.Contains(line, apiErrorMarker)
-		for _, r := range normalize(AgentClaude, line, loc) {
+		apiErr := agent == AgentClaude && bytes.Contains(line, apiErrorMarker)
+		for _, r := range normalize(agent, line, loc) {
 			out = append(out, toAPIRecord(r, pos, end, apiErr))
 		}
 		data = data[i+1:]
@@ -256,14 +260,15 @@ func buildSessionGroups(live []liveSession, recent []treeSession, threads []thre
 	// kept only for a session the tree hasn't titled.
 	treeTitle := map[string]string{}
 	for _, r := range recent {
-		if r.Agent == AgentClaude && r.Snippet != "" {
+		if (r.Agent == AgentClaude || r.Agent == AgentAgy) && r.Snippet != "" {
 			treeTitle[r.ID] = r.Snippet
 		}
 	}
 	for _, l := range live {
-		// Two claudes on one session (a double resume) are still one session:
+		ag := firstNonEmptyAgent(l.Agent, AgentClaude)
+		// Two agents on one session (a double resume) are still one session:
 		// the app keys rows by id, and duplicates open each other.
-		if (l.Agent != "" && l.Agent != AgentClaude) || seen[l.SessionID] {
+		if (ag != AgentClaude && ag != AgentAgy) || seen[l.SessionID] {
 			continue
 		}
 		f, mtime := tailFacts{}, l.StatusUpdatedAt/1000
@@ -272,19 +277,19 @@ func buildSessionGroups(live []liveSession, recent []treeSession, threads []thre
 		}
 		seen[l.SessionID] = true
 		sessions = append(sessions, apiSession{
-			ID: l.SessionID, Agent: AgentClaude, Title: firstNonEmpty(treeTitle[l.SessionID], l.Name), Cwd: l.Cwd, Branch: l.Branch, Profile: l.Profile,
+			ID: l.SessionID, Agent: ag, Title: firstNonEmpty(treeTitle[l.SessionID], l.Name), Cwd: l.Cwd, Branch: l.Branch, Profile: l.Profile,
 			Running: true, PID: l.PID, State: sessionStateFor(true, l.Busy(), f, pending(l.SessionID)),
-			Updated: mtime, Thread: reg[registryKey(string(AgentClaude), l.SessionID)],
+			Updated: mtime, Thread: reg[registryKey(string(ag), l.SessionID)],
 		})
 	}
 	for _, r := range recent {
-		if r.Agent != AgentClaude || seen[r.ID] || now-r.Mtime > serveRecentWindow {
+		if (r.Agent != AgentClaude && r.Agent != AgentAgy) || seen[r.ID] || now-r.Mtime > serveRecentWindow {
 			continue
 		}
 		seen[r.ID] = true
 		sessions = append(sessions, apiSession{
-			ID: r.ID, Agent: AgentClaude, Title: r.Snippet, Cwd: r.cwd, Branch: r.Branch, Profile: r.Profile,
-			State: stateExited, Updated: r.Mtime, Thread: reg[registryKey(string(AgentClaude), r.ID)],
+			ID: r.ID, Agent: r.Agent, Title: r.Snippet, Cwd: r.cwd, Branch: r.Branch, Profile: r.Profile,
+			State: stateExited, Updated: r.Mtime, Thread: reg[registryKey(string(r.Agent), r.ID)],
 		})
 	}
 	// Running first, then newest.
@@ -386,8 +391,9 @@ type recordCache struct {
 }
 
 type cachedTranscript struct {
-	end  int64 // offset just past the last complete line parsed
-	recs []apiRecord
+	end   int64 // offset just past the last complete line parsed
+	mtime int64 // mtime nanos for rewrite-based agents (agy)
+	recs  []apiRecord
 }
 
 func newRecordCache(loc *time.Location) *recordCache {
@@ -406,6 +412,18 @@ func (c *recordCache) get(path string) ([]apiRecord, int64) {
 	}
 	fi, err := os.Stat(path)
 	if err != nil {
+		return ct.recs, ct.end
+	}
+	if agySessionIDFromPath(path) != "" {
+		mt := fi.ModTime().UnixNano()
+		if fi.Size() != ct.end || mt != ct.mtime {
+			if data, err := os.ReadFile(path); err == nil {
+				recs, end := recordsFromBytesFor(AgentAgy, data, 0, c.loc)
+				ct.recs = recs
+				ct.end = end
+				ct.mtime = mt
+			}
+		}
 		return ct.recs, ct.end
 	}
 	if fi.Size() < ct.end {
@@ -462,6 +480,10 @@ func transcriptTailFacts(path string, loc *time.Location) (tailFacts, int64) {
 			data = data[i+1:]
 		}
 	}
-	recs, _ := recordsFromBytes(data, off, loc)
+	agent := AgentClaude
+	if agySessionIDFromPath(path) != "" {
+		agent = AgentAgy
+	}
+	recs, _ := recordsFromBytesFor(agent, data, off, loc)
 	return tailFactsOf(recs), fi.ModTime().Unix()
 }

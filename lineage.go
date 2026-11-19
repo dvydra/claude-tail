@@ -32,8 +32,13 @@ func validSessionID(id string) bool {
 // (not "newest file") means a concurrent, unrelated Claude in the same repo is
 // never adopted.
 
-// sessionIDFromPath returns a session file's id (its basename without .jsonl).
+// sessionIDFromPath returns a session file's id: for agy's
+// `.../brain/<id>/.system_generated/logs/transcript.jsonl` it extracts `<id>`;
+// for every other layout it returns the basename without .jsonl.
 func sessionIDFromPath(p string) string {
+	if id := agySessionIDFromPath(p); id != "" {
+		return id
+	}
 	return strings.TrimSuffix(filepath.Base(p), ".jsonl")
 }
 

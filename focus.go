@@ -38,6 +38,8 @@ func runFocus(tty *os.File, agent Agent, mainPath, home string, theme Theme) {
 		if parent, err := ampExportThread(home, id, true); err == nil {
 			chans = ampChildChannels(home, parent, false)
 		}
+	} else if agent == AgentAgy {
+		chans = discoverAgySubagents(home, mainPath)
 	}
 	if len(chans) == 0 {
 		fmt.Fprintln(os.Stderr, "entire-tail: no focusable subagents or child threads in this session yet")

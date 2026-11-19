@@ -247,7 +247,11 @@ func liveBlockLines(s liveSession, tail []string, o liveBlockOpts) []string {
 		head += fmt.Sprintf("%s · pid %d%s", dim, s.PID, reset)
 	}
 	if s.Version != "" {
-		head += fmt.Sprintf("%s · v%s%s", dim, s.Version, reset)
+		ver := s.Version
+		if ver[0] >= '0' && ver[0] <= '9' {
+			ver = "v" + ver
+		}
+		head += fmt.Sprintf("%s · %s%s", dim, ver, reset)
 	}
 
 	// Truncation can land before a line's trailing reset, which would leave the
@@ -442,8 +446,10 @@ func noLiveSessionsMessage(filter Agent) string {
 		return "no live Claude sessions"
 	case AgentAmp:
 		return "no live Amp sessions"
+	case AgentAgy:
+		return "no live Antigravity sessions"
 	default:
-		return "no live Claude or Amp sessions"
+		return "no live Claude, Amp, or Antigravity sessions"
 	}
 }
 
@@ -453,8 +459,10 @@ func liveUnavailableMessage(filter Agent) string {
 		return "no Claude registry"
 	case AgentAmp:
 		return "no Amp activity source"
+	case AgentAgy:
+		return "no Antigravity sessions directory"
 	default:
-		return "no Claude registry and no Amp activity stream"
+		return "no Claude registry, Amp activity stream, or Antigravity directory"
 	}
 }
 
@@ -464,8 +472,10 @@ func liveRequirementMessage(filter Agent) string {
 		return "Claude needs 2.1.273+."
 	case AgentAmp:
 		return "Amp needs a logged-in CLI on PATH."
+	case AgentAgy:
+		return "Antigravity needs `agy` on PATH."
 	default:
-		return "Claude needs 2.1.273+; Amp needs a logged-in CLI on PATH."
+		return "Claude needs 2.1.273+; Amp needs a logged-in CLI; Antigravity needs `agy`."
 	}
 }
 
@@ -668,8 +678,65 @@ func buildLiveSessionsWithAmp(home string, active []ampActiveThread, ampAvailabl
 		ampSessions[i].Branch = gitBranchOf(ampSessions[i].Cwd)
 	}
 	sessions = append(sessions, ampSessions...)
-	haveRegistry = haveRegistry || ampAvailable || len(ampSessions) > 0
+	agySessions := collectLiveAgySessions(home)
+	for i := range agySessions {
+		agySessions[i].Branch = gitBranchOf(agySessions[i].Cwd)
+	}
+	sessions = append(sessions, agySessions...)
+	haveRegistry = haveRegistry || ampAvailable || len(ampSessions) > 0 || len(agySessions) > 0 || isDir(filepath.Join(agyRoot(home), "brain"))
 	return sessions, haveRegistry
+}
+
+func collectLiveAgySessions(home string) []liveSession {
+	procs := agyRunningProcs(home)
+	if len(procs) == 0 {
+		return nil
+	}
+	root := agyRoot(home)
+	meta := loadAgyMetadata(root)
+	out := make([]liveSession, 0, len(procs))
+	for _, p := range procs {
+		if p.SessionID == "" {
+			continue
+		}
+		m := meta[p.SessionID]
+		cwd := firstNonEmpty(p.Cwd, m.Cwd)
+		path := agyTranscriptPath(root, p.SessionID)
+		if !isFile(path) {
+			path = ""
+		}
+		info := agyTranscriptInfo{}
+		if path != "" {
+			info = agyInspectTranscript(path, 0)
+		}
+		status := "idle"
+		if info.Busy {
+			status = "busy"
+		}
+		updatedMs := int64(0)
+		if !info.LastTime.IsZero() {
+			updatedMs = info.LastTime.UnixMilli()
+		} else if path != "" {
+			if fi, err := os.Stat(path); err == nil {
+				updatedMs = fi.ModTime().UnixMilli()
+			}
+		}
+		out = append(out, liveSession{
+			Agent:           AgentAgy,
+			PID:             p.PID,
+			SessionID:       p.SessionID,
+			Cwd:             cwd,
+			UpdatedAt:       updatedMs,
+			StatusUpdatedAt: updatedMs,
+			Version:         info.Model,
+			Kind:            "interactive",
+			Entrypoint:      "agy",
+			Name:            firstNonEmpty(m.Title, m.Preview, info.FirstPrompt, "Agy "+shortID(p.SessionID)),
+			Status:          status,
+			Path:            path,
+		})
+	}
+	return out
 }
 
 func currentLiveSessions(home string) []liveSession {
@@ -791,6 +858,12 @@ func ampThreadIDFromLsof(out []byte) string {
 // liveTranscriptPath locates a session's jsonl. The id is known exactly, so this
 // is a stat in the cwd's project dir per account — no newest-file heuristic.
 func liveTranscriptPath(home string, s liveSession) string {
+	if s.Agent == AgentAgy && validSessionID(s.SessionID) {
+		if p := agyTranscriptPath(agyRoot(home), s.SessionID); isFile(p) {
+			return p
+		}
+		return ""
+	}
 	for _, projects := range claudeProjectsRoots(home) {
 		if p := filepath.Join(projects, claudeSlug(s.Cwd), s.SessionID+".jsonl"); isFile(p) {
 			return p

@@ -103,6 +103,7 @@ func buildSearchTree(home, pwd, query string, localOnly bool, now int64) session
 	for _, h := range hits {
 		list = append(list, h)
 	}
+	list = append(list, localSearchAgy(home, query)...)
 	var ampHits []ampThread
 	if !localOnly {
 		ampHits, _ = ampSearch(query)

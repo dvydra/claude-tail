@@ -246,7 +246,13 @@ func (s *server) launchEnv(agent, id string) (acct, tap, cwd string) {
 	if agent == "amp" {
 		return "", "", ""
 	}
+	if agent == "agy" {
+		return "", "", agyCwdForID(agyRoot(s.home), id)
+	}
 	p := s.pathOf(id)
+	if agySessionIDFromPath(p) != "" {
+		return "", "", agyCwdForID(agyRoot(s.home), id)
+	}
 	prof := profileByName(s.home, profileForPath(s.home, p))
 	if p != "" {
 		cwd = workspaceCwd(p)
@@ -260,6 +266,7 @@ func (s *server) newSession(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Folder  string `json:"folder"`
 		Account string `json:"account"`
+		Agent   string `json:"agent"`
 		Prompt  string `json:"prompt"`
 	}
 	if err := decodeBody(r, &body); err != nil {
@@ -277,6 +284,19 @@ func (s *server) newSession(w http.ResponseWriter, r *http.Request) {
 		fail(w, httpError{http.StatusBadRequest, "folder is not one of /v1/folders"})
 		return
 	}
+	if len(body.Prompt) > serveMaxText {
+		fail(w, httpError{http.StatusBadRequest, "prompt too long"})
+		return
+	}
+	if body.Agent == string(AgentAgy) {
+		ws := agyWorkspaceScript(body.Folder, "", s.self(), paneBin("agy"), false)
+		if err := s.openPhoneTab(ws); err != nil {
+			fail(w, err)
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true, "id": ""})
+		return
+	}
 	var prof claudeProfile
 	switch body.Account {
 	case "", "work":
@@ -285,10 +305,6 @@ func (s *server) newSession(w http.ResponseWriter, r *http.Request) {
 		prof = profileByName(s.home, personalProfile)
 	default:
 		fail(w, httpError{http.StatusBadRequest, "account must be work or personal"})
-		return
-	}
-	if len(body.Prompt) > serveMaxText {
-		fail(w, httpError{http.StatusBadRequest, "prompt too long"})
 		return
 	}
 	id := s.newID()
@@ -316,11 +332,17 @@ func (s *server) resume(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if s.pathOf(id) == "" {
+	p := s.pathOf(id)
+	if p == "" {
 		fail(w, httpError{http.StatusNotFound, "no transcript for that session"})
 		return
 	}
-	acct, tap, cwd := s.launchEnv("claude", id)
+	isAgy := agySessionIDFromPath(p) != ""
+	agent := "claude"
+	if isAgy {
+		agent = "agy"
+	}
+	acct, tap, cwd := s.launchEnv(agent, id)
 	if cwd == "" || !isDir(cwd) {
 		fail(w, httpError{http.StatusConflict, "that session's folder is gone"})
 		return
@@ -329,7 +351,12 @@ func (s *server) resume(w http.ResponseWriter, r *http.Request) {
 		fail(w, httpError{http.StatusConflict, "that session is already being resumed"})
 		return
 	}
-	ws := workspaceScript(cwd, id, s.self(), s.claudeBin(), acct, tap)
+	var ws workspaceLaunch
+	if isAgy {
+		ws = agyWorkspaceScript(cwd, id, s.self(), paneBin("agy"), false)
+	} else {
+		ws = workspaceScript(cwd, id, s.self(), s.claudeBin(), acct, tap)
+	}
 	if err := s.openPhoneTab(ws); err != nil {
 		s.releaseResume(id)
 		fail(w, err)

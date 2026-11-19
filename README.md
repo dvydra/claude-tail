@@ -36,10 +36,10 @@ the session.
 | Claude Code    | `~/.claude/projects/<encoded-cwd>/*.jsonl`                       |
 | Amp            | `amp threads list/export/search`, `amp top --stream-jsonl`, cache under `~/.cache/entire-tail/amp` |
 | Codex CLI      | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` (cwd from `session_meta`) |
-| Antigravity    | `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl` (id looked up from `cache/last_conversations.json`) |
+| Antigravity    | `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl` (metadata from `cache/conversation_metadata.json` & `cache/last_conversations.json`, live PIDs via `presence/<id>.lock`) |
 
-The default tree combines Claude and Amp. `--agent auto --no-pick` chooses the
-newest matching Claude session or Amp thread for `$PWD`. Force one source with
+The default tree combines Claude, Amp, Codex, and Antigravity (`C`/`A`/`X`/`Y`). `--agent auto --no-pick` chooses the
+newest matching session for `$PWD`. Force one source with
 `--agent claude|amp|codex|agy`.
 
 ## Install
@@ -79,7 +79,7 @@ Collection runs while the view is open. For collection while it is closed, expli
 
 The catalog lives at `~/Library/Application Support/entire-tail/trails/catalog.json`. Claude transcripts are read incrementally; Amp uses its CLI exports and the local live feed when present. Trail titles, status, and branch matches need the authenticated `entire` CLI. Unavailable metadata retains the last known title with a stale marker. Remote sessions without a locally resolvable repository remain mention-only unless repository and branch identity can be established. Scans are serialized, with cached inventory and bounded metadata requests; a cold catalog can take several scans to fill.
 
-This command does not run WTF conflict checks, send notifications, or modify trails or sessions. Codex and Antigravity harvesting are not included.
+This command does not run WTF conflict checks, send notifications, or modify trails or sessions. Codex harvesting is not included.
 
 ## Usage
 
@@ -796,9 +796,10 @@ showing an empty list.
 **reconstructs the transcript from the repo's local git checkpoint refs**
 (`refs/entire/checkpoints/**`, where entire stores each session's transcript) as
 long as that repo is checked out here, and tails that. Only if the repo isn't
-cloned locally does it report the session can't be opened. Codex/Antigravity
-aren't tailable through the tree yet — use `--agent codex`/`agy` or an explicit
-`SESSION_FILE`.
+cloned locally does it report the session can't be opened. Amp (`A`), Codex (`X`),
+and Antigravity (`Y`) sessions all appear in the tree beside Claude (`C`) and can
+be tailed in place (`t`), resumed into a workspace (`Enter`), or launched fresh
+(`c`/`a`/`x`/`y`).
 
 ## The iTerm2 workspace (macOS)
 
@@ -1091,8 +1092,8 @@ or cycle it live with the `t` key (full → dots → hidden):
 - `hidden` — drop tool events entirely; just user + assistant text. Useful
   when re-reading a long session as prose. (alias: `none`.)
 
-The rich diff/output detail comes from Claude's `toolUseResult` and Amp's exported
-tool runs. Codex/Antigravity show the `⏺ Label(arg)` line without the diff. Tip:
+The rich diff/output detail comes from Claude's `toolUseResult`, Amp's exported
+tool runs, and Antigravity's tool-output steps. Codex shows the `⏺ Label(arg)` line without the diff. Tip:
 cycle to `full` with `t` and press `r` to re-render the
 whole transcript as diffs. (Tool calls batched into one assistant turn render as
 a group of `⏺` lines followed by their `⎿` results, rather than strictly

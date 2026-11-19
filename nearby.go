@@ -82,6 +82,15 @@ func nearbySessions(home string, getenv func(string) string) map[string]paneProx
 			out[id] = prox
 		}
 	}
+	for _, p := range agyRunningProcs(home) {
+		prox := proximityOf(p.ItermID, tab)
+		if prox == paneFar || p.SessionID == "" {
+			continue
+		}
+		if out[p.SessionID] < prox {
+			out[p.SessionID] = prox
+		}
+	}
 	return out
 }
 

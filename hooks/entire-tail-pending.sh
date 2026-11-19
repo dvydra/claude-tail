@@ -5,12 +5,36 @@
 # Claude Code's deferred transcript flush. Installed + wired by
 # `entire-tail install-hooks`. Reads the Claude Code hook JSON on stdin.
 #
-# Usage: entire-tail-pending.sh <question-set|question-clear|perm-set|perm-clear>
+# Usage: entire-tail-pending.sh <question-set|question-clear|perm-set|perm-clear|agy-question-set|agy-question-clear>
 set -euo pipefail
 
 mode="${1:-}"
 dir="${HOME}/.claude/entire-tail/pending"
 in="$(cat)"
+
+case "$mode" in
+  agy-question-set)
+    sid="$(printf '%s' "$in" | jq -r '.conversationId // empty')"
+    if [ -n "$sid" ]; then
+      marker="${dir}/${sid}.json"
+      mkdir -p "$dir"
+      tmp="$(mktemp "${marker}.XXXXXX")"
+      trap 'rm -f "$tmp"' EXIT
+      printf '%s' "$in" | jq -c '{kind:"question", payload:(.toolCall.args // {}), tool_use_id:(.toolCall.id // null), ts:(now|floor)}' > "$tmp"
+      mv -f "$tmp" "$marker"
+    fi
+    printf '{"decision":"allow"}\n'
+    exit 0
+    ;;
+  agy-question-clear)
+    sid="$(printf '%s' "$in" | jq -r '.conversationId // empty')"
+    if [ -n "$sid" ]; then
+      rm -f "${dir}/${sid}.json"
+    fi
+    printf '{}\n'
+    exit 0
+    ;;
+esac
 
 sid="$(printf '%s' "$in" | jq -r '.session_id // empty')"
 [ -z "$sid" ] && exit 0

@@ -43,8 +43,19 @@ func main() {
 		runHandover(cfg)
 		return
 	case ActionInstallHooks:
-		if err := installHooks(firstNonEmpty(os.Getenv("HOME"), mustHome())); err != nil {
+		home := firstNonEmpty(os.Getenv("HOME"), mustHome())
+		if cfg.Agent == string(AgentAgy) {
+			if err := installAgyHooks(home); err != nil {
+				die("install-hooks: " + err.Error())
+			}
+			fmt.Println("entire-tail: Antigravity hooks installed in ~/.gemini/config/hooks.json.")
+			return
+		}
+		if err := installHooks(home); err != nil {
 			die("install-hooks: " + err.Error())
+		}
+		if isDir(agyRoot(home)) {
+			_ = installAgyHooks(home)
 		}
 		fmt.Println("entire-tail: hooks installed. Restart Claude Code (or open /hooks once) to load them.")
 		return
@@ -82,8 +93,19 @@ func main() {
 		}
 		return
 	case ActionUninstallHooks:
-		if err := uninstallHooks(firstNonEmpty(os.Getenv("HOME"), mustHome())); err != nil {
+		home := firstNonEmpty(os.Getenv("HOME"), mustHome())
+		if cfg.Agent == string(AgentAgy) {
+			if err := uninstallAgyHooks(home); err != nil {
+				die("uninstall-hooks: " + err.Error())
+			}
+			fmt.Println("entire-tail: Antigravity hooks removed.")
+			return
+		}
+		if err := uninstallHooks(home); err != nil {
 			die("uninstall-hooks: " + err.Error())
+		}
+		if agyHookInstalledFor(home) {
+			_ = uninstallAgyHooks(home)
 		}
 		fmt.Println("entire-tail: hooks removed.")
 		return
@@ -143,14 +165,17 @@ func run(cfg Config) {
 	}
 
 	if cfg.FollowSession != "" {
-		// The workspace pins a session id (claude --session-id) and hands it to us,
-		// so we follow exactly that file — waiting for it to appear, immune to any
-		// other Claude running in the same repo. Forks are then followed by lineage.
+		// The workspace pins a session id (claude --session-id / agy --conversation)
+		// and hands it to us, so we follow exactly that file — waiting for it to
+		// appear, immune to any other agent running in the same repo.
 		if validAmpThreadID(cfg.FollowSession) {
 			session = cfg.FollowSession
 			agentStr = string(AgentAmp)
 		} else if !validSessionID(cfg.FollowSession) {
-			die("invalid --follow-session id (want a Claude UUID or Amp T- id): " + cfg.FollowSession)
+			die("invalid --follow-session id (want a session UUID or Amp T- id): " + cfg.FollowSession)
+		} else if agentStr == "agy" || (agentStr == "auto" && isFile(agyTranscriptPath(agyRoot(home), cfg.FollowSession))) {
+			session = waitForAgySessionFile(home, cfg.FollowSession)
+			agentStr = string(AgentAgy)
 		} else {
 			session = waitForSessionFile(home, pwd, cfg.FollowSession)
 			if agentStr == "auto" {
@@ -158,14 +183,16 @@ func run(cfg Config) {
 			}
 		}
 	} else if cfg.WaitNew {
-		// The `n` workspace launches this alongside a fresh `claude`: block until a
-		// session that didn't exist at launch appears in $PWD, then tail exactly it
-		// (no racing the newest-file heuristic).
+		// The fresh-session workspace launches this alongside a fresh agent: block
+		// until a session that didn't exist at launch appears in $PWD, then tail
+		// exactly it (no racing the newest-file heuristic).
 		switch agentStr {
 		case "amp":
 			session = waitForNewAmpThread(home, pwd)
 		case "codex":
 			session = waitForNewCodexRollout(home, pwd)
+		case "agy":
+			session = waitForNewAgySession(home, pwd)
 		default:
 			session = waitForNewSession(home, pwd)
 			if agentStr == "auto" {
@@ -280,7 +307,7 @@ func run(cfg Config) {
 	// something to link — a claude writing THIS session, in another window. The
 	// cheap disqualifiers are checked first so the osascript pair probe is never
 	// paid by a run that could not ask anyway.
-	if (agent == AgentClaude || agent == AgentAmp) && !cfg.NoPaneLink && ttyUsable() && !paneLinkChoiceRecorded(home) {
+	if (agent == AgentClaude || agent == AgentAmp || agent == AgentAgy) && !cfg.NoPaneLink && ttyUsable() && !paneLinkChoiceRecorded(home) {
 		if shouldOfferPaneLink(paneLinkOfferInputs{
 			isTTY:       true,
 			isSupported: true,
@@ -340,7 +367,7 @@ func run(cfg Config) {
 		if derr != nil {
 			die(derr.Error())
 		}
-		path, ag, ok := runPicker([]Agent{AgentClaude, AgentAmp, AgentCodex}, home, pwd, days, cfg.Local, cfg.Cloud, theme, claudeBin)
+		path, ag, ok := runPicker([]Agent{AgentClaude, AgentAmp, AgentCodex, AgentAgy}, home, pwd, days, cfg.Local, cfg.Cloud, theme, claudeBin)
 		if !ok {
 			os.Exit(0) // no tty / no Claude tree in scope — nothing to go back to
 		}
@@ -432,7 +459,7 @@ func tailSession(cfg Config, agent Agent, session, home, pwd string, scanner *co
 	sendPaneCh := make(chan string)      // Ctrl-T: the agent pane for send mode, "" for none
 	echoCh := make(chan []byte, 64)      // send mode: the keys typed, for the compose line
 	winchCh := installWinch()            // terminal resized → re-wrap once it settles
-	treeEnabled := agent == AgentClaude || agent == AgentAmp || agent == AgentCodex
+	treeEnabled := agent == AgentClaude || agent == AgentAmp || agent == AgentCodex || agent == AgentAgy
 
 	kbTTY, ttySaved, haveTTY := openControlTTY()
 	restoreTerm := func() {}
@@ -455,7 +482,7 @@ func tailSession(cfg Config, agent Agent, session, home, pwd string, scanner *co
 	trailStates := map[string]changeState{}
 	var trailNotes []trailNoteRec
 	trailFYI := func(string, trailUpdate) {}
-	if (agent == AgentClaude || agent == AgentAmp) && isCharDevice(os.Stdout) && !cfg.NoTrails {
+	if (agent == AgentClaude || agent == AgentAmp || agent == AgentAgy) && isCharDevice(os.Stdout) && !cfg.NoTrails {
 		if _, err := exec.LookPath("entire"); err == nil {
 			tracker = newTrailTracker(trailTrackerDeps{Run: trailExecRun, Now: time.Now, Home: home, Watch: trailExecWatch}, trailCh)
 			tracker.Follow(session)
@@ -781,6 +808,18 @@ func tailSession(cfg Config, agent Agent, session, home, pwd string, scanner *co
 			return "wrap: on"
 		case setHooks:
 			settingsDirty = false // nothing on screen changed
+			if agent == AgentAgy {
+				if agyHookInstalledFor(home) {
+					if err := uninstallAgyHooks(home); err != nil {
+						return "cannot remove agy hooks: " + err.Error()
+					}
+					return "agy pending-prompt hooks removed"
+				}
+				if err := installAgyHooks(home); err != nil {
+					return "cannot install agy hooks: " + err.Error()
+				}
+				return "agy pending-prompt hooks installed"
+			}
 			if hookInstalledFor(home) {
 				if err := uninstallHooks(home); err != nil {
 					return "cannot remove hooks: " + err.Error()
@@ -834,7 +873,7 @@ func tailSession(cfg Config, agent Agent, session, home, pwd string, scanner *co
 	// Live pending-prompt watch (Claude only, and only when the hook is
 	// installed — i.e. the markers dir exists). lastMarkerKey dedups so a marker
 	// lingering across ticks renders exactly once.
-	pendingWatch := agent == AgentClaude && isDir(pendingDir(home))
+	pendingWatch := (agent == AgentClaude || agent == AgentAgy) && isDir(pendingDir(home))
 	lastMarkerKey := ""
 	// Live API-tap watch (Claude only) — what surfaces a blocked question's
 	// preamble, which the transcript withholds until the user answers.
@@ -856,7 +895,7 @@ func tailSession(cfg Config, agent Agent, session, home, pwd string, scanner *co
 	// ancestor — so it is republished whenever it changes. Enabled only when the
 	// user said yes; otherwise nothing is written and no daemon is spawned.
 	linkUUID, linkFollow := "", ""
-	if (agent == AgentClaude || agent == AgentAmp) && !cfg.NoPaneLink && paneLinkEnabled(home) {
+	if (agent == AgentClaude || agent == AgentAmp || agent == AgentAgy) && !cfg.NoPaneLink && paneLinkEnabled(home) {
 		if linkUUID = ownPaneUUID(os.Getenv); linkUUID != "" {
 			linkFollow = sessionIDFromPath(cur)
 			_ = writePaneEntry(home, linkUUID, paneEntry{Follow: linkFollow, Agent: agent, Pid: os.Getpid()})
@@ -1171,7 +1210,7 @@ func tailSession(cfg Config, agent Agent, session, home, pwd string, scanner *co
 				if render {
 					switch m.Kind {
 					case "question":
-						r.pendingQuestion(claudeParseQuestions(m.Payload))
+						r.pendingQuestion(parsePendingQuestions(m.Payload))
 					case "permission":
 						r.pendingPermission(permissionSummary(m))
 					}
@@ -1351,6 +1390,43 @@ func waitForSessionFile(home, pwd, id string) string {
 	}
 }
 
+// waitForNewAgySession blocks until a non-internal agy transcript that didn't
+// exist at launch is written for pwd.
+func waitForNewAgySession(home, pwd string) string {
+	root := agyRoot(home)
+	before := map[string]bool{}
+	for _, f := range globList(agyTranscriptPath(root, "*")) {
+		before[f] = true
+	}
+	fmt.Fprintf(os.Stderr, "entire-tail: waiting for a new Antigravity session in %s … (Ctrl-C to cancel)\n", pwd)
+	for {
+		if f := newAgySession(home, before, pwd); f != "" {
+			return f
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+// waitForAgySessionFile blocks until the agy transcript for conversation id
+// exists and has content.
+func waitForAgySessionFile(home, id string) string {
+	p := agyTranscriptPath(agyRoot(home), id)
+	ready := func() bool {
+		fi, err := os.Stat(p)
+		return err == nil && fi.Size() > 0
+	}
+	if ready() {
+		return p
+	}
+	fmt.Fprintf(os.Stderr, "entire-tail: waiting for Antigravity session %s … (Ctrl-C to cancel)\n", id)
+	for {
+		if ready() {
+			return p
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+}
+
 func globList(pattern string) []string {
 	m, _ := filepath.Glob(pattern)
 	return m
@@ -1471,7 +1547,7 @@ func printBanner(cfg Config, agent Agent, session string, from, total, collapse 
 	}
 	if isCharDevice(os.Stdin) {
 		back := ""
-		if agent == AgentClaude || agent == AgentAmp {
+		if agent == AgentClaude || agent == AgentAmp || agent == AgentCodex || agent == AgentAgy {
 			back = "Ctrl-X=back to tree  "
 		}
 		fmt.Fprintln(w, "  keys:     ?=settings  y=copy as slack mrkdwn  m=mrkdwn view  w=wrap  t=tools  T=theme  c=collapse  →=subagents  r=re-render  "+back+"q/Ctrl-D=quit")
@@ -1729,8 +1805,9 @@ OPTIONS:
                                       in the highlighted folder's directory
                                       (or $PWD) — fresh agent + tail + shell.
                               a       open a workspace for a NEW Amp thread.
+                              x       open a workspace for a NEW Codex session.
+                              y       open a workspace for a NEW Antigravity (agy) session.
                               @       open a personal-account Claude workspace.
-                            Codex/agy tail directly via --agent.
       --no-pick             Skip the picker — auto-discover and tail $PWD's most
                             recent session in place (the pre-tree behavior).
       --days N              Window for the session tree, in days (default 7).
