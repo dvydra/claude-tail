@@ -4,28 +4,40 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"time"
 )
 
-// Trail FYIs: when a trail this tail watches changes, tell the Claude session
-// being tailed, so it doesn't have to poll or sleep on CI. The message goes
-// over Claude Code's peer-message socket (the same path wtf warnings take,
-// wtf_notify.go). A busy session reads it between tool calls, so a running
-// tool is never cut off. An idle session starts a new turn on it: that is the
-// point when it ended its turn waiting on CI, and the cost is a turn that can
-// start while the human is typing.
+// Trail FYIs: when a trail this tail watches changes, tell the session being
+// tailed so it doesn't have to poll or sleep on CI.
+//
+//   - Claude: goes over Claude Code's peer-message socket (wtf_notify.go).
+//     Busy reads it between tool calls; idle starts a new turn.
+//   - Antigravity (agy): hybrid delivery. Busy sessions enqueue into
+//     ~/.claude/entire-tail/trailfyi-queue/<id>.jsonl, drained atomically by
+//     the PreInvocation/PostInvocation hook as a native systemMessage (never
+//     touching the user's typing buffer). Idle sessions in iTerm receive the
+//     line via typeScript in their exact pane (waking them on CI flips), with
+//     fallback to the hook queue off-iTerm or if the pane send fails.
 
 // trailFYIDedupWindow is how long one FYI text is claimed for a session. Every
 // tail on a session runs its own tracker, so without the claim each would send
 // the same line.
 const trailFYIDedupWindow = 10 * time.Minute
 
+// Seams for agy idle-pane delivery: tests must never type into a real pane.
+var (
+	trailFYIOsa    = osaOutput
+	trailFYIPaneOf = func(pid int) string { return servePaneOf(pid) }
+)
+
 type trailFYIDeps struct {
-	Lookup func(sessionID string) (liveSession, bool)
-	Send   func(ctx context.Context, target wtfSession, text string) wtfDeliveryResult
-	Claim  func(sessionID, text string) bool
+	Lookup   func(sessionID string) (liveSession, bool)
+	Send     func(ctx context.Context, target wtfSession, text string) wtfDeliveryResult
+	SendLive func(ctx context.Context, s liveSession, text string) wtfDeliveryResult
+	Claim    func(sessionID, text string) bool
 }
 
 // trailFYIText is the message the session receives: plain text, no escapes,
@@ -55,15 +67,73 @@ func deliverTrailFYI(ctx context.Context, d trailFYIDeps, sessionID string, u tr
 		return "no events"
 	}
 	s, ok := d.Lookup(sessionID)
-	if !ok || s.SocketPath == "" {
+	if !ok || (d.SendLive == nil && s.SocketPath == "") {
 		return "no session"
 	}
 	text := trailFYIText(u)
 	if !d.Claim(sessionID, text) {
 		return "duplicate"
 	}
+	if d.SendLive != nil {
+		return d.SendLive(ctx, s, text).State
+	}
 	target := wtfSession{Agent: AgentClaude, ID: sessionID, Active: true, SocketPath: s.SocketPath}
 	return d.Send(ctx, target, text).State
+}
+
+func trailFYIQueueDir(home string) string {
+	return filepath.Join(home, ".claude", "entire-tail", "trailfyi-queue")
+}
+
+func trailFYIQueuePath(home, sessionID string) string {
+	if !validSessionID(sessionID) {
+		return ""
+	}
+	return filepath.Join(trailFYIQueueDir(home), sessionID+".jsonl")
+}
+
+// enqueueAgyTrailFYI appends one FYI to the session's hook queue file. The
+// PreInvocation/PostInvocation hook atomically moves this file aside to drain
+// it, so concurrent appends land in a fresh file and are never lost.
+func enqueueAgyTrailFYI(home, sessionID, text string) error {
+	p := trailFYIQueuePath(home, sessionID)
+	if p == "" {
+		return os.ErrInvalid
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return err
+	}
+	b, err := json.Marshal(struct {
+		Text string `json:"text"`
+	}{Text: text})
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = f.Write(append(b, '\n'))
+	return err
+}
+
+// sendAgyTrailFYI delivers one FYI to a running agy session: busy sessions go
+// through the hook queue (no terminal typing collision); idle sessions in iTerm
+// get typed into their exact pane to wake them on CI flips, falling back to the
+// hook queue off-iTerm or if the pane send fails.
+func sendAgyTrailFYI(home string, s liveSession, text string) wtfDeliveryResult {
+	if !s.Busy() && s.PID > 0 {
+		if pane := trailFYIPaneOf(s.PID); pane != "" {
+			if out, err := trailFYIOsa(typeScript(pane, messageKeys(text), true)); err == nil && out == "ok" {
+				return wtfDeliveryResult{State: "sent"}
+			}
+		}
+	}
+	if err := enqueueAgyTrailFYI(home, s.SessionID, text); err != nil {
+		return wtfDeliveryResult{State: "failed", Error: err.Error()}
+	}
+	return wtfDeliveryResult{State: "queued"}
 }
 
 func trailFYIDir(home string) string {
@@ -132,6 +202,32 @@ func startTrailFYI(ctx context.Context, d trailFYIDeps) func(sessionID string, u
 		case jobs <- job{sessionID, u}:
 		default:
 		}
+	}
+}
+
+func defaultTrailFYIDepsFor(home string, agent Agent) trailFYIDeps {
+	if agent == AgentAgy {
+		return defaultAgyTrailFYIDeps(home)
+	}
+	return defaultTrailFYIDeps(home)
+}
+
+func defaultAgyTrailFYIDeps(home string) trailFYIDeps {
+	return trailFYIDeps{
+		Lookup: func(id string) (liveSession, bool) {
+			for _, s := range collectLiveAgySessions(home) {
+				if s.SessionID == id {
+					return s, true
+				}
+			}
+			return liveSession{}, false
+		},
+		SendLive: func(_ context.Context, s liveSession, text string) wtfDeliveryResult {
+			return sendAgyTrailFYI(home, s, text)
+		},
+		Claim: func(id, text string) bool {
+			return claimTrailFYI(trailFYIDir(home), id, text, time.Now())
+		},
 	}
 }
 

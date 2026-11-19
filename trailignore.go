@@ -189,9 +189,9 @@ func trailKeyLabel(key string) string {
 const trailIgnoreUsage = `entire-tail trails tracked|ignored [--session <id>]
 entire-tail trails ignore|unignore <url|label|key>... [--session <id>]
 
-The session defaults to $CLAUDE_CODE_SESSION_ID, so run from inside Claude it
-is that session. A label (k3s-config/10, P32) must match a trail the session
-tracks; a URL always works. Ignoring a project trail drops all its changes.`
+The session defaults to $CLAUDE_CODE_SESSION_ID or $ANTIGRAVITY_CONVERSATION_ID,
+so run from inside Claude or Antigravity it is that session. A label (k3s-config/10, P32)
+must match a trail the session tracks; a URL always works. Ignoring a project trail drops all its changes.`
 
 // runTrailIgnoreCommand handles `trails tracked|ignored|ignore|unignore`.
 func runTrailIgnoreCommand(args []string, home string, getenv func(string) string, out io.Writer) error {
@@ -199,7 +199,7 @@ func runTrailIgnoreCommand(args []string, home string, getenv func(string) strin
 		return fmt.Errorf("trails: expected a subcommand")
 	}
 	sub := args[0]
-	sid := getenv("CLAUDE_CODE_SESSION_ID")
+	sid := firstNonEmpty(getenv("CLAUDE_CODE_SESSION_ID"), getenv("ANTIGRAVITY_CONVERSATION_ID"))
 	var sels []string
 	for i := 1; i < len(args); i++ {
 		switch a := args[i]; {
@@ -216,7 +216,7 @@ func runTrailIgnoreCommand(args []string, home string, getenv func(string) strin
 		}
 	}
 	if sid == "" {
-		return fmt.Errorf("trails %s: no session (run inside Claude, or pass --session <id>)", sub)
+		return fmt.Errorf("trails %s: no session (run inside Claude/Antigravity, or pass --session <id>)", sub)
 	}
 	if !trailSessionIDSafe.MatchString(sid) {
 		return fmt.Errorf("trails %s: bad session id %q", sub, sid)

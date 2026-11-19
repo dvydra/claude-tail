@@ -492,10 +492,10 @@ func tailSession(cfg Config, agent Agent, session, home, pwd string, scanner *co
 			trailCtx, trailStop := context.WithCancel(context.Background())
 			defer trailStop()
 			go tracker.Run(trailCtx)
-			// Trail FYIs (trailfyi.go): a change is also sent to the Claude being
-			// tailed. Busy, it reads it between tool calls; idle, it starts a turn.
-			if agent == AgentClaude && !cfg.NoTrailFYI {
-				trailFYI = startTrailFYI(trailCtx, defaultTrailFYIDeps(home))
+			// Trail FYIs (trailfyi.go): a change is also sent to the Claude or
+			// Antigravity session being tailed.
+			if (agent == AgentClaude || agent == AgentAgy) && !cfg.NoTrailFYI {
+				trailFYI = startTrailFYI(trailCtx, defaultTrailFYIDepsFor(home, agent))
 			}
 		}
 	}

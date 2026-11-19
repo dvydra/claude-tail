@@ -5,7 +5,7 @@
 # Claude Code's deferred transcript flush. Installed + wired by
 # `entire-tail install-hooks`. Reads the Claude Code hook JSON on stdin.
 #
-# Usage: entire-tail-pending.sh <question-set|question-clear|perm-set|perm-clear|agy-question-set|agy-question-clear>
+# Usage: entire-tail-pending.sh <question-set|question-clear|perm-set|perm-clear|agy-question-set|agy-question-clear|agy-fyi-drain>
 set -euo pipefail
 
 mode="${1:-}"
@@ -32,6 +32,22 @@ case "$mode" in
       rm -f "${dir}/${sid}.json"
     fi
     printf '{}\n'
+    exit 0
+    ;;
+  agy-fyi-drain)
+    sid="$(printf '%s' "$in" | jq -r '.conversationId // empty')"
+    q="${HOME}/.claude/entire-tail/trailfyi-queue/${sid}.jsonl"
+    if [ -z "$sid" ] || [ ! -s "$q" ]; then
+      printf '{}\n'
+      exit 0
+    fi
+    tmp="${q}.drain.$$"
+    if ! mv "$q" "$tmp" 2>/dev/null; then
+      printf '{}\n'
+      exit 0
+    fi
+    trap 'rm -f "$tmp"' EXIT
+    jq -sc '{injectSteps: [.[] | select(.text != null and .text != "") | {systemMessage: {systemMessage: .text}}]}' "$tmp"
     exit 0
     ;;
 esac

@@ -211,8 +211,9 @@ func agyHooksPath(home string) string {
 	return filepath.Join(home, ".gemini", "config", "hooks.json")
 }
 
-// mergeAgyHooks adds our PreToolUse/PostToolUse ask_question hook entry to
-// agy's ~/.gemini/config/hooks.json, preserving all other named hooks.
+// mergeAgyHooks adds our PreToolUse/PostToolUse ask_question and
+// PreInvocation/PostInvocation trail-FYI drain hooks to agy's
+// ~/.gemini/config/hooks.json, preserving all other named hooks.
 func mergeAgyHooks(raw []byte, scriptPath string) ([]byte, error) {
 	root := map[string]any{}
 	if len(strings.TrimSpace(string(raw))) > 0 {
@@ -222,6 +223,9 @@ func mergeAgyHooks(raw []byte, scriptPath string) ([]byte, error) {
 	}
 	if root == nil {
 		root = map[string]any{}
+	}
+	fyiHandler := []any{
+		map[string]any{"type": "command", "command": hookCommand(scriptPath, "agy-fyi-drain"), "timeout": 5},
 	}
 	root[agyHookKey] = map[string]any{
 		"PreToolUse": []any{
@@ -240,6 +244,8 @@ func mergeAgyHooks(raw []byte, scriptPath string) ([]byte, error) {
 				},
 			},
 		},
+		"PreInvocation":  fyiHandler,
+		"PostInvocation": fyiHandler,
 	}
 	return json.MarshalIndent(root, "", "  ")
 }

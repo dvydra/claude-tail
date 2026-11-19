@@ -186,3 +186,22 @@ func entireCalls(f *fakeTrailRun) int {
 	}
 	return n
 }
+
+func TestTrailIgnoreUsesAntigravityEnv(t *testing.T) {
+	home := t.TempDir()
+	id := "435011e5-7b1f-4d38-a8c7-e50cb1e58b6a"
+	getenv := func(k string) string {
+		if k == "ANTIGRAVITY_CONVERSATION_ID" {
+			return id
+		}
+		return ""
+	}
+	var out strings.Builder
+	if err := runTrailIgnoreCommand([]string{"ignore", "https://entire.io/et/dvydra/k3s-config/trails/10"}, home, getenv, &out); err != nil {
+		t.Fatalf("runTrailIgnoreCommand: %v", err)
+	}
+	got := readTrailIgnored(home, id)
+	if len(got) != 1 || got[0] != "et/dvydra/k3s-config/10" {
+		t.Fatalf("ignored = %v", got)
+	}
+}

@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -109,5 +112,86 @@ func TestTrailFYIClaim(t *testing.T) {
 	}
 	if names, _ := os.ReadDir(dir); len(names) != 2 {
 		t.Fatalf("claim files: %d", len(names))
+	}
+}
+
+func TestSendAgyTrailFYIHybrid(t *testing.T) {
+	home := t.TempDir()
+	id := "435011e5-7b1f-4d38-a8c7-e50cb1e58b6a"
+
+	var typed []string
+	prevOsa, prevPane := trailFYIOsa, trailFYIPaneOf
+	t.Cleanup(func() {
+		trailFYIOsa = prevOsa
+		trailFYIPaneOf = prevPane
+	})
+	trailFYIPaneOf = func(pid int) string {
+		if pid == 42 {
+			return "PANE-UUID-1"
+		}
+		return ""
+	}
+	trailFYIOsa = func(script string) (string, error) {
+		typed = append(typed, script)
+		return "ok", nil
+	}
+
+	// 1. Busy agy → queues for PreInvocation/PostInvocation hook; never types into pane.
+	res := sendAgyTrailFYI(home, liveSession{Agent: AgentAgy, SessionID: id, PID: 42, Status: "busy"}, "FYI busy news")
+	if res.State != "queued" || len(typed) != 0 {
+		t.Fatalf("busy send: res=%+v typed=%d", res, len(typed))
+	}
+	q := trailFYIQueuePath(home, id)
+	b, err := os.ReadFile(q)
+	if err != nil || !strings.Contains(string(b), "FYI busy news") {
+		t.Fatalf("queue file missing text: err=%v body=%q", err, string(b))
+	}
+
+	// 2. Idle agy in iTerm → types directly into its exact pane.
+	res = sendAgyTrailFYI(home, liveSession{Agent: AgentAgy, SessionID: id, PID: 42, Status: "idle"}, "FYI idle news")
+	if res.State != "sent" || len(typed) != 1 || !strings.Contains(typed[0], "PANE-UUID-1") || !strings.Contains(typed[0], "FYI idle news") {
+		t.Fatalf("idle iTerm send: res=%+v typed=%v", res, typed)
+	}
+
+	// 3. Idle agy off iTerm (no pane) → falls back to hook queue.
+	res = sendAgyTrailFYI(home, liveSession{Agent: AgentAgy, SessionID: id, PID: 99, Status: "idle"}, "FYI off-iterm")
+	if res.State != "queued" {
+		t.Fatalf("idle off-iterm send: res=%+v", res)
+	}
+
+	// 4. End-to-end hook drain script test (when jq is available).
+	if _, err := exec.LookPath("jq"); err == nil {
+		script := filepath.Join(home, "pending.sh")
+		if err := os.WriteFile(script, pendingHookScript, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("bash", script, "agy-fyi-drain")
+		cmd.Env = append(os.Environ(), "HOME="+home)
+		cmd.Stdin = strings.NewReader(`{"conversationId":"` + id + `"}`)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("agy-fyi-drain failed: %v", err)
+		}
+		var resp struct {
+			InjectSteps []struct {
+				SystemMessage struct {
+					SystemMessage string `json:"systemMessage"`
+				} `json:"systemMessage"`
+			} `json:"injectSteps"`
+		}
+		if err := json.Unmarshal(out, &resp); err != nil {
+			t.Fatalf("bad drain JSON %q: %v", string(out), err)
+		}
+		if len(resp.InjectSteps) != 2 || resp.InjectSteps[0].SystemMessage.SystemMessage != "FYI busy news" || resp.InjectSteps[1].SystemMessage.SystemMessage != "FYI off-iterm" {
+			t.Fatalf("unexpected injectSteps: %+v", resp.InjectSteps)
+		}
+		// Queue must be drained; second invocation returns {}.
+		cmd2 := exec.Command("bash", script, "agy-fyi-drain")
+		cmd2.Env = append(os.Environ(), "HOME="+home)
+		cmd2.Stdin = strings.NewReader(`{"conversationId":"` + id + `"}`)
+		out2, err := cmd2.Output()
+		if err != nil || strings.TrimSpace(string(out2)) != "{}" {
+			t.Fatalf("second drain want {}, got %q err=%v", string(out2), err)
+		}
 	}
 }
