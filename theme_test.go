@@ -269,3 +269,24 @@ func TestStyleANSI(t *testing.T) {
 		}
 	}
 }
+
+func TestThinkingANSILighterThanDim(t *testing.T) {
+	th, err := loadTheme("tokyo-night", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := thinkingANSI(th)
+	if strings.Contains(got, "\x1b[2;") || !strings.HasPrefix(got, "\x1b[38;2;") {
+		t.Fatalf("tokyo-night thinkingANSI = %q, want non-faint truecolor", got)
+	}
+	if got == th.DimANSI {
+		t.Fatalf("thinkingANSI should be lighter than DimANSI (%q)", got)
+	}
+	claude, err := loadTheme("claude", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := thinkingANSI(claude); got != claude.DimANSI {
+		t.Fatalf("claude thinkingANSI = %q, want %q", got, claude.DimANSI)
+	}
+}

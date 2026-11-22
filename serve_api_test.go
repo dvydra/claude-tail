@@ -54,6 +54,15 @@ func TestServeRecordsFlagAPIError(t *testing.T) {
 	}
 }
 
+func TestServeTailFactsWithThinking(t *testing.T) {
+	if f := tailFactsOf([]apiRecord{{Kind: KindThinking, Body: "hmm"}}); f.LastDone || f.APIError || f.Question {
+		t.Fatalf("thinking-only tail should not be done: %+v", f)
+	}
+	if f := tailFactsOf([]apiRecord{{Kind: KindThinking, Body: "hmm"}, {Kind: KindAssistant, Body: "done", Done: true}}); !f.LastDone {
+		t.Fatalf("thinking followed by done reply should be done: %+v", f)
+	}
+}
+
 func TestServeRecordsOffsetsAndPartialLine(t *testing.T) {
 	a := `{"type":"user","timestamp":"2026-11-13T09:00:00Z","message":{"role":"user","content":"one"}}`
 	b := `{"type":"user","timestamp":"2026-11-13T09:00:01Z","message":{"role":"user","content":"two"}}`

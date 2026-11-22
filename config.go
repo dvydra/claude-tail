@@ -17,6 +17,7 @@ type Config struct {
 	GlowStyle        string
 	ToolStyle        string // none|dots|lines
 	Collapse         string
+	Thinking         bool   // default true; --no-thinking clears it. Render model thinking/reasoning blocks
 	Pick             string // auto|always|never
 	Days             string // window for the session tree (empty = per-mode default)
 	List             bool   // --list: static ls-style dump instead of the TUI
@@ -121,6 +122,7 @@ func defaultConfig(getenv func(string) string, prefs savedPrefs) Config {
 		GlowStyle:        getenv("GLOW_STYLE"),
 		ToolStyle:        firstNonEmpty(getenv("ENTIRE_TAIL_TOOL_STYLE"), getenv("CLAUDE_TAIL_TOOL_STYLE"), prefs.ToolStyle, "dots"),
 		Collapse:         firstNonEmpty(getenv("ENTIRE_TAIL_COLLAPSE"), prefs.Collapse, "5"),
+		Thinking:         prefBool(getenv("ENTIRE_TAIL_THINKING"), prefs.Thinking, true),
 		Pick:             firstNonEmpty(getenv("ENTIRE_TAIL_PICK"), "auto"),
 		Days:             getenv("ENTIRE_TAIL_DAYS"),
 		MarkContinuation: envTrue(getenv("ENTIRE_TAIL_MARK_CONTINUATION")),
@@ -293,6 +295,10 @@ func parseCLI(args []string, getenv func(string) string, prefs savedPrefs) (Conf
 			c.Collapse = strings.TrimPrefix(a, "--collapse=")
 		case a == "--no-collapse":
 			c.Collapse = "0"
+		case a == "--thinking":
+			c.Thinking = true
+		case a == "--no-thinking":
+			c.Thinking = false
 		case a == "-p" || a == "--pick":
 			c.Pick = "always"
 		case a == "--no-pick":

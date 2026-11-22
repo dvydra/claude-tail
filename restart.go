@@ -23,6 +23,7 @@ type restartState struct {
 	Cur      string // the file being followed now
 	Theme    string
 	Tools    toolStyleKind
+	Thinking bool
 	WrapOff  bool
 	Collapse int // 0 = off
 	Cfg      Config
@@ -42,6 +43,11 @@ func restartArgs(s restartState) []string {
 		args = append(args, "--backfill", s.Cfg.Backfill)
 	}
 	args = append(args, "--tool-style", restartToolStyle(s.Tools))
+	if s.Thinking {
+		args = append(args, "--thinking")
+	} else {
+		args = append(args, "--no-thinking")
+	}
 	if s.WrapOff {
 		args = append(args, "--no-wrap")
 	} else {

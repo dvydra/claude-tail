@@ -428,6 +428,7 @@ func tailSession(cfg Config, agent Agent, session, home, pwd string, scanner *co
 	if err != nil {
 		die("cannot init renderer: " + err.Error())
 	}
+	r.showThinking.Store(cfg.Thinking)
 	r.setTableCols(wrapWidth(os.Stdout, false))
 	// On a terminal the collapse marker names the key that expands it. Decided
 	// here, before backfill, so every marker on screen says the same thing — the
@@ -786,6 +787,12 @@ func tailSession(cfg Config, agent Agent, session, home, pwd string, scanner *co
 			return msg + savedNote(rememberPref(home, func(p *savedPrefs) {
 				p.ToolStyle = toolStyleKind(r.toolStyle.Load()).label()
 			}))
+		case setThinking:
+			msg := r.toggleThinking()
+			on := r.showThinking.Load()
+			return msg + savedNote(rememberPref(home, func(p *savedPrefs) {
+				p.Thinking = &on
+			}))
 		case setCollapse:
 			msg := r.toggleCollapse()
 			return msg + savedNote(rememberPref(home, func(p *savedPrefs) {
@@ -959,6 +966,9 @@ func tailSession(cfg Config, agent Agent, session, home, pwd string, scanner *co
 			case keyToggleMrkdwn:
 				msg = r.toggleMrkdwn()
 				rerender("⟳ " + msg)
+			case keyToggleThinking:
+				msg = r.toggleThinking()
+				rerender("⟳ " + msg)
 			case keyToggleWrap:
 				// The copy escape hatch. Wrapped prose reads better but a mouse
 				// drag-select copies the breaks with it; unwrapped, each paragraph
@@ -993,6 +1003,7 @@ func tailSession(cfg Config, agent Agent, session, home, pwd string, scanner *co
 					Cur:      cur,
 					Theme:    theme.Name,
 					Tools:    toolStyleKind(r.toolStyle.Load()),
+					Thinking: r.showThinking.Load(),
 					WrapOff:  wrapOff,
 					Collapse: int(r.collapse.Load()),
 					Cfg:      cfg,
@@ -1116,6 +1127,7 @@ func tailSession(cfg Config, agent Agent, session, home, pwd string, scanner *co
 						From:        backfillFrom,
 						Total:       total,
 						Tools:       toolStyleKind(r.toolStyle.Load()),
+						Thinking:    r.showThinking.Load(),
 						Collapse:    int(r.collapse.Load()),
 						Mrkdwn:      r.mrkdwn.Load(),
 						Wrap:        r.wrap,
@@ -1540,6 +1552,7 @@ func printBanner(cfg Config, agent Agent, session string, from, total, collapse 
 	fmt.Fprintf(w, "  backfill: %s (%d..%d of %d)\n", cfg.Backfill, from, total, total)
 	toolStyle := parseToolStyle(cfg.ToolStyle)
 	fmt.Fprintln(w, "  tools:    "+toolStyle.label())
+	fmt.Fprintln(w, "  thinking: "+onOff(cfg.Thinking))
 	if collapse > 0 {
 		fmt.Fprintf(w, "  collapse: user pastes > %d lines\n", collapse)
 	} else {
@@ -1550,7 +1563,7 @@ func printBanner(cfg Config, agent Agent, session string, from, total, collapse 
 		if agent == AgentClaude || agent == AgentAmp || agent == AgentCodex || agent == AgentAgy {
 			back = "Ctrl-X=back to tree  "
 		}
-		fmt.Fprintln(w, "  keys:     ?=settings  y=copy as slack mrkdwn  m=mrkdwn view  w=wrap  t=tools  T=theme  c=collapse  →=subagents  r=re-render  "+back+"q/Ctrl-D=quit")
+		fmt.Fprintln(w, "  keys:     ?=settings  y=copy as slack mrkdwn  m=mrkdwn view  w=wrap  t=tools  h=hmm  T=theme  c=collapse  →=subagents  r=re-render  "+back+"q/Ctrl-D=quit")
 	}
 	if toolStyle == toolDots {
 		fmt.Fprint(w, bannerLegend())
@@ -1777,6 +1790,8 @@ OPTIONS:
                             overwhelm the view. Integer >= 1 (default: 5).
                             Re-run with --no-collapse to see the full text.
       --no-collapse         Never collapse — show every user message in full.
+      --thinking            Show model thinking/reasoning blocks dimmed (default).
+      --no-thinking         Hide model thinking/reasoning blocks.
   -p, --pick                Force the session tree (it's the DEFAULT already;
                             use this to override ENTIRE_TAIL_PICK=never). The
                             tree combines Claude and Amp sessions grouped by repo (from
@@ -1896,6 +1911,7 @@ LIVE KEYS (while following, on an interactive terminal):
   ?                         Help: a modal with this session's settings, the key
                             map and the dot legend. Any key closes it.
   t                         Cycle tool-call rendering: full → dots → hidden.
+  h                         Toggle model thinking/reasoning blocks ("hmm").
   c                         Toggle collapsing of long user pastes.
   T                         Cycle the colour theme.
   m                         Toggle agent text between rendered markdown and
@@ -1926,7 +1942,7 @@ LIVE KEYS (while following, on an interactive terminal):
                             tree quits entire-tail.
   q, Ctrl-D, Ctrl-C         Quit.
 
-  t/T/c/m/w re-render the history themselves, so the whole transcript reflects
+  t/T/h/c/m/w re-render the history themselves, so the whole transcript reflects
   the change. This is a streaming view, not an alt-screen TUI: re-rendering appends
   a fresh copy rather than repainting in place, and your terminal's own
   scrollback keeps working. r does the same on demand. ? shows the session and
@@ -1937,6 +1953,7 @@ ENVIRONMENT (lower priority than flags):
   ENTIRE_TAIL_THEME         Same as --theme.
   ENTIRE_TAIL_BACKFILL      Same as --backfill.
   ENTIRE_TAIL_TOOL_STYLE    Same as --tool-style.
+  ENTIRE_TAIL_THINKING      Truthy/falsy — same as --thinking / --no-thinking.
   ENTIRE_TAIL_COLLAPSE      Same as --collapse (or 'off' to disable).
   ENTIRE_TAIL_PICK          'always'/'never'/'auto' — same as --pick/--no-pick.
   ENTIRE_TAIL_DAYS          Same as --days (session-tree window).

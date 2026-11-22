@@ -36,6 +36,7 @@ const (
 	setNone settingID = iota
 	setTheme
 	setTools
+	setThinking
 	setCollapse
 	setBodies
 	setWrap
@@ -334,6 +335,7 @@ func settingsRowsFor(info helpInfo, home string) []settingRow {
 	rows := []settingRow{
 		{ID: setTheme, Label: "theme", Value: info.Theme, Swatch: info.ThemeSwatch},
 		{ID: setTools, Label: "tools", Value: info.Tools.label()},
+		{ID: setThinking, Label: "thinking", Value: onOff(info.Thinking)},
 		{ID: setCollapse, Label: "collapse", Value: collapse},
 		{ID: setWrap, Label: "wrap", Value: wrap, Note: "this session only"},
 		{ID: setBodies, Label: "bodies", Value: bodies, Note: "this session only"},

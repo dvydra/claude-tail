@@ -22,8 +22,11 @@ func ampLine(t *testing.T, message string, idleFinal bool) []byte {
 }
 
 func TestNormalizeAmpTextThinkingAndDone(t *testing.T) {
-	line := ampLine(t, `{"role":"assistant","createdAt":"2026-09-25T10:00:01Z","protocolMessageID":"msg-1","state":{"type":"complete","stopReason":"end_turn"},"content":[{"type":"thinking","text":"hidden"},{"type":"text","text":"Done."}]}`, true)
-	want := []Record{{Kind: KindAssistant, Ts: "2026-09-25 10:00:01", Body: "Done.", Done: true, MsgID: "msg-1"}}
+	line := ampLine(t, `{"role":"assistant","createdAt":"2026-09-25T10:00:01Z","protocolMessageID":"msg-1","state":{"type":"complete","stopReason":"end_turn"},"content":[{"type":"thinking","text":"hidden"},{"type":"redacted_thinking","data":"opaque"},{"type":"text","text":"Done."}]}`, true)
+	want := []Record{
+		{Kind: KindThinking, Ts: "2026-09-25 10:00:01", Body: "hidden"},
+		{Kind: KindAssistant, Ts: "2026-09-25 10:00:01", Body: "Done.", Done: true, MsgID: "msg-1"},
+	}
 	if got := normalizeAmp(line, time.UTC); !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v want %+v", got, want)
 	}

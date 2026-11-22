@@ -15,6 +15,7 @@ func testHelpInfo() helpInfo {
 		From:        1,
 		Total:       3,
 		Tools:       toolDots,
+		Thinking:    true,
 		Collapse:    5,
 		Wrap:        119,
 		TreeEnabled: true,

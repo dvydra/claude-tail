@@ -70,6 +70,19 @@ func TestNormalizeCodexFinalAnswerIsDone(t *testing.T) {
 	}
 }
 
+func TestNormalizeCodexReasoning(t *testing.T) {
+	line := []byte(`{"type":"response_item","timestamp":"2026-11-11T04:07:25Z","payload":{"type":"reasoning","summary":[{"type":"summary_text","text":"Checking tests first."}]}}`)
+	got := normalize(AgentCodex, line, utc)
+	want := []Record{{Kind: KindThinking, Ts: "2026-11-11 04:07:25", Body: "Checking tests first."}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v want %+v", got, want)
+	}
+	empty := []byte(`{"type":"response_item","timestamp":"2026-11-11T04:07:25Z","payload":{"type":"reasoning","summary":[]}}`)
+	if got := normalize(AgentCodex, empty, utc); got != nil {
+		t.Errorf("empty reasoning should be nil, got %+v", got)
+	}
+}
+
 // Code mode: every tool call is one custom_tool_call named "exec" whose input
 // is JavaScript calling tools.<name>(...). The summary is the call inside.
 func TestCodexCodeModeSummary(t *testing.T) {

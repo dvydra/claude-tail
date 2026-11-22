@@ -30,7 +30,37 @@ type Theme struct {
 	DimANSI    string // dim color for timestamps / markers
 }
 
-var themeANSIRe = regexp.MustCompile(`(?m)^THEME_(USER|CLAUDE|DIM)_ANSI=\$'([^']*)'`)
+var (
+	themeANSIRe = regexp.MustCompile(`(?m)^THEME_(USER|CLAUDE|DIM)_ANSI=\$'([^']*)'`)
+	rgbANSIRe   = regexp.MustCompile(`38;2;(\d+);(\d+);(\d+)m`)
+)
+
+// thinkingANSI returns a softer-than-prose, lighter-than-DimANSI colour for
+// thinking blocks. Theme DimANSI stacks SGR faint (2;) on an already-dark
+// comment colour, which is fine for timestamps but too dim for paragraphs;
+// dropping SGR 2 and blending 45% toward the theme's document text colour keeps
+// thoughts readable while staying clearly secondary. Non-truecolor themes (and
+// test themes) fall back to DimANSI unchanged.
+func thinkingANSI(t Theme) string {
+	m := rgbANSIRe.FindStringSubmatch(t.DimANSI)
+	if m == nil {
+		return t.DimANSI
+	}
+	dr, _ := strconv.Atoi(m[1])
+	dg, _ := strconv.Atoi(m[2])
+	db, _ := strconv.Atoi(m[3])
+	tr, tg, tb := 210, 215, 230
+	if doc := styleColors(t.StyleJSON)["document"]; strings.HasPrefix(doc, "#") && len(doc) == 7 {
+		if n, err := strconv.ParseUint(doc[1:], 16, 24); err == nil {
+			tr, tg, tb = int(n>>16), int((n>>8)&0xff), int(n&0xff)
+		}
+	}
+	blend := func(a, b int) int {
+		v := a + (b-a)*45/100
+		return min(max(v, 0), 255)
+	}
+	return fmt.Sprintf("\x1b[38;2;%d;%d;%dm", blend(dr, tr), blend(dg, tg), blend(db, tb))
+}
 
 // loadTheme resolves a bundled theme by name. styleOverride, when non-empty,
 // supplies the glamour style JSON from an arbitrary path on disk (the -s/--style

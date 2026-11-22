@@ -358,6 +358,7 @@ func pinRenderer(r *Renderer) func(io.Writer, int) (*Renderer, error) {
 		}
 		pr.setTableCols(width)
 		pr.toolStyle.Store(r.toolStyle.Load())
+		pr.showThinking.Store(r.showThinking.Load())
 		pr.collapse.Store(r.collapse.Load())
 		pr.collapseDefault = r.collapseDefault
 		pr.mrkdwn.Store(r.mrkdwn.Load())

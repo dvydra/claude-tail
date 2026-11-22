@@ -1254,8 +1254,10 @@ renderer.
   before parsing the ISO-8601 instant.
 - Tool uses are dimmed and truncated to ~140 chars (just a marker that a tool
   ran; the args aren't usually what you want to re-read).
-- Reasoning / "thinking" blocks are skipped entirely (Claude `thinking`,
-  Codex `reasoning`, Antigravity `thinking` field on `PLANNER_RESPONSE`).
+- Reasoning / "thinking" blocks (Claude `thinking`, Amp `thinking`, Codex
+  `reasoning` summaries, Antigravity `thinking` field on `PLANNER_RESPONSE`)
+  render dimmed by default and toggle live with `h` ("hmm"), `--thinking` /
+  `--no-thinking`, `ENTIRE_TAIL_THINKING`, or the `?` settings panel.
 - `tool_result` blocks are summarized as `↩ tool_result (×N)` in `lines`
   mode and dropped in `dots` mode (1:1 with the preceding tool_use).
 - Prose is **not wrapped by default**: each paragraph goes out as one long

@@ -12,6 +12,7 @@ public enum RecordKind: String, Codable, Sendable {
     case agentSpawn = "AGENTSPAWN"
     case question = "QUESTION"
     case taskNote = "TASKNOTE"
+    case thinking = "THINKING"
     case unknown
 
     public init(from decoder: Decoder) throws {

@@ -132,6 +132,10 @@ func normalizeAmp(line []byte, loc *time.Location) []Record {
 		done := env.IdleFinal
 		for _, b := range m.Content {
 			switch b.Type {
+			case "thinking":
+				if t := strings.TrimSpace(b.Text); t != "" {
+					out = append(out, Record{Kind: KindThinking, Ts: ts, Body: t})
+				}
 			case "text":
 				body := ampVisibleText(b.Text)
 				if strings.TrimSpace(body) == "" {

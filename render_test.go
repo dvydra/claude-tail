@@ -541,6 +541,64 @@ func TestToggleCollapseFromOffUsesDefault(t *testing.T) {
 	}
 }
 
+func TestThinkingRenderAndToggle(t *testing.T) {
+	var b strings.Builder
+	r := newRendererWith(&b, testTheme(), "dots", 0, identityRender)
+	r.live = true
+
+	// On by default: renders dimmed with leading ◦, squeezes blank runs, never rings bell or yanks.
+	r.emit(Record{Kind: KindThinking, Ts: "T1", Body: "\nFirst paragraph.\n\n\nSecond paragraph.\n"})
+	got := b.String()
+	if strings.Contains(got, "\a") {
+		t.Errorf("thinking must not ring the bell: %q", got)
+	}
+	if !strings.Contains(got, testTheme().DimANSI+"  ◦ First paragraph."+reset+"\n\n"+testTheme().DimANSI+"    Second paragraph."+reset+"\n") {
+		t.Errorf("unexpected thinking output:\n%q", got)
+	}
+	if text, _ := r.yankText(1); text != "" {
+		t.Errorf("thinking must not enter yank buffer, got %q", text)
+	}
+
+	// Toggle off with h: suppresses thinking and preserves dot streak across silent thoughts.
+	if msg := r.toggleThinking(); msg != "thinking off" {
+		t.Errorf("toggleThinking off = %q", msg)
+	}
+	b.Reset()
+	r.emit(Record{Kind: KindToolUse, Name: "Read"})
+	r.emit(Record{Kind: KindThinking, Ts: "T2", Body: "hidden thought"})
+	r.emit(Record{Kind: KindToolUse, Name: "Bash"})
+	r.endLine()
+	plain := strings.ReplaceAll(stripANSI(b.String()), testTheme().DimANSI, "")
+	if strings.Contains(plain, "hidden thought") || plain != "[..]\n" {
+		t.Errorf("hidden thinking disrupted output: %q", plain)
+	}
+
+	// Toggle back on.
+	if msg := r.toggleThinking(); msg != "thinking on" {
+		t.Errorf("toggleThinking on = %q", msg)
+	}
+	b.Reset()
+	r.emit(Record{Kind: KindThinking, Ts: "T3", Body: "visible again"})
+	if !strings.Contains(stripANSI(b.String()), "  ◦ visible again\n") {
+		t.Errorf("re-enabled thinking missing: %q", b.String())
+	}
+
+	// Wrapped thinking keeps every line within r.wrap and indents continuations.
+	b.Reset()
+	r.wrap = 24
+	r.emit(Record{Kind: KindThinking, Ts: "T4", Body: "one two three four five six seven"})
+	wrapped := strings.ReplaceAll(stripANSI(b.String()), testTheme().DimANSI, "")
+	lines := strings.Split(strings.TrimSuffix(wrapped, "\n"), "\n")
+	if len(lines) < 2 || !strings.HasPrefix(lines[0], "  ◦ ") || !strings.HasPrefix(lines[1], "    ") {
+		t.Errorf("wrapped thinking lines = %q", lines)
+	}
+	for _, l := range lines {
+		if visWidth(l) > 24 {
+			t.Errorf("wrapped thinking exceeded 24 cols: %q (%d)", l, visWidth(l))
+		}
+	}
+}
+
 func TestStripTerminalNoise(t *testing.T) {
 	cases := map[string]string{
 		"a\x1b]11;rgb:0000/0000/0000\x07b": "ab",

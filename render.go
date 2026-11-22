@@ -95,9 +95,10 @@ type Renderer struct {
 
 	// Live-mutable display settings (atomic: the keyboard goroutine flips them
 	// while the render goroutine reads them in emit).
-	toolStyle atomic.Int32 // current toolStyleKind
-	collapse  atomic.Int32 // current paste-collapse threshold (0 = off)
-	mrkdwn    atomic.Bool  // `m`: render agent bodies as Slack mrkdwn, not glamour
+	toolStyle    atomic.Int32 // current toolStyleKind
+	collapse     atomic.Int32 // current paste-collapse threshold (0 = off)
+	mrkdwn       atomic.Bool  // `m`: render agent bodies as Slack mrkdwn, not glamour
+	showThinking atomic.Bool  // `h`: render model thinking/reasoning blocks dimmed
 	// Immutable threshold to restore when re-enabling collapse.
 	collapseDefault int32
 	// collapseHint is how the "… N more lines" marker says to get the rest back.
@@ -324,6 +325,7 @@ func newRendererWith(w io.Writer, theme Theme, toolStyle string, collapse int, r
 	}
 	r.toolStyle.Store(int32(parseToolStyle(toolStyle)))
 	r.collapse.Store(int32(collapse))
+	r.showThinking.Store(true)
 	return r
 }
 
@@ -388,6 +390,13 @@ func (r *Renderer) toggleCollapse() string {
 	return "collapse on (user pastes > " + strconv.Itoa(int(r.collapseDefault)) + " lines)"
 }
 
+// toggleThinking flips model thinking/reasoning blocks on or off (`h`).
+func (r *Renderer) toggleThinking() string {
+	on := !r.showThinking.Load()
+	r.showThinking.Store(on)
+	return "thinking " + onOff(on)
+}
+
 // emit renders one record, advancing the layout state.
 func (r *Renderer) emit(rec Record) {
 	switch rec.Kind {
@@ -430,6 +439,62 @@ func (r *Renderer) emit(rec Record) {
 		r.question(rec)
 	case KindTaskNote:
 		r.taskNote(rec.Body)
+	case KindThinking:
+		r.thinking(rec.Body)
+	}
+}
+
+// thinking renders a model reasoning/thinking block as dimmed indented prose,
+// visually distinct from real agent replies and skipped when thinking is off.
+// Like taskNote, it doesn't touch lastKind, yank, DONE, or the terminal bell.
+func (r *Renderer) thinking(body string) {
+	if !r.showThinking.Load() {
+		return
+	}
+	raw := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
+	start, end := 0, len(raw)-1
+	for start <= end && isBlank(raw[start]) {
+		start++
+	}
+	for end >= start && isBlank(raw[end]) {
+		end--
+	}
+	if start > end {
+		return
+	}
+	var kept []string
+	prevBlank := false
+	for i := start; i <= end; i++ {
+		if isBlank(raw[i]) {
+			if prevBlank {
+				continue
+			}
+			kept = append(kept, "")
+			prevBlank = true
+			continue
+		}
+		line := raw[i]
+		if r.wrap > 4 {
+			kept = append(kept, strings.Split(wrapANSI(line, r.wrap-4), "\n")...)
+		} else {
+			kept = append(kept, line)
+		}
+		prevBlank = false
+	}
+	if len(kept) == 0 {
+		return
+	}
+	r.endLine()
+	tone := thinkingANSI(r.theme)
+	for i, line := range kept {
+		switch {
+		case i == 0:
+			io.WriteString(r.w, tone+"  ◦ "+line+reset+"\n")
+		case line == "":
+			io.WriteString(r.w, "\n")
+		default:
+			io.WriteString(r.w, tone+"    "+line+reset+"\n")
+		}
 	}
 }
 

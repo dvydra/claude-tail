@@ -24,6 +24,7 @@ type helpInfo struct {
 	Backfill    string // the --backfill spec, e.g. "all"
 	From, Total int    // backfill range, as the banner reports it
 	Tools       toolStyleKind
+	Thinking    bool // show model thinking/reasoning blocks
 	Collapse    int  // current paste-collapse threshold (0 = off)
 	Mrkdwn      bool // agent bodies rendering as Slack mrkdwn source
 	Wrap        int  // current wrap column limit (0 = unwrapped)

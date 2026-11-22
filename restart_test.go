@@ -16,6 +16,7 @@ func TestRestartArgsPinsClaudeSessionAndSettings(t *testing.T) {
 		Cur:      "/h/.claude/projects/x/abc.jsonl",
 		Theme:    "dracula",
 		Tools:    toolLines,
+		Thinking: true,
 		WrapOff:  true,
 		Collapse: 0,
 		Cfg:      Config{Backfill: "all", ClaudeBin: "happy", ClaudeBinSet: true, NoTap: true},
@@ -23,7 +24,7 @@ func TestRestartArgsPinsClaudeSessionAndSettings(t *testing.T) {
 	want := []string{
 		"--agent", "claude", "--no-pick", "--no-hook-install",
 		"--theme", "dracula", "--backfill", "all", "--tool-style", "lines",
-		"--no-wrap", "--no-collapse", "--claude-bin", "happy", "--no-tap",
+		"--thinking", "--no-wrap", "--no-collapse", "--claude-bin", "happy", "--no-tap",
 		"--", "/h/.claude/projects/x/abc.jsonl",
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -56,7 +57,7 @@ func TestRestartArgsRoundTripThroughParser(t *testing.T) {
 	if err != nil || action != ActionRun {
 		t.Fatalf("parseCLI(%q) = %v, %v", args, action, err)
 	}
-	if cfg.Pick != "never" || cfg.Theme != "dracula" || cfg.Collapse != "12" || cfg.NoWrap ||
+	if cfg.Pick != "never" || cfg.Theme != "dracula" || cfg.Collapse != "12" || cfg.NoWrap || cfg.Thinking ||
 		parseToolStyle(cfg.ToolStyle) != toolNone || !reflect.DeepEqual(cfg.Positional, []string{"/tmp/s.jsonl"}) {
 		t.Fatalf("round trip lost state: %+v", cfg)
 	}

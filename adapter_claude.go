@@ -55,12 +55,13 @@ func claudeTurnDone(stopReason string) bool {
 }
 
 type claudeBlock struct {
-	Type    string          `json:"type"`
-	ID      string          `json:"id"` // tool_use id (used to dedup question bells)
-	Text    string          `json:"text"`
-	Name    string          `json:"name"`
-	Input   json.RawMessage `json:"input"`
-	Content json.RawMessage `json:"content"`
+	Type     string          `json:"type"`
+	ID       string          `json:"id"` // tool_use id (used to dedup question bells)
+	Text     string          `json:"text"`
+	Thinking string          `json:"thinking"`
+	Name     string          `json:"name"`
+	Input    json.RawMessage `json:"input"`
+	Content  json.RawMessage `json:"content"`
 }
 
 const answerPrefix = "User has answered your questions:"
@@ -133,6 +134,10 @@ func normalizeClaude(line []byte, loc *time.Location) []Record {
 		var out []Record
 		for _, b := range blocks {
 			switch b.Type {
+			case "thinking":
+				if t := strings.TrimSpace(b.Thinking); t != "" {
+					out = append(out, Record{Kind: KindThinking, Ts: ts, Body: t})
+				}
 			case "text":
 				out = append(out, Record{Kind: KindAssistant, Ts: ts, Body: b.Text, Done: done, MsgID: ev.Message.ID})
 				done = false // at most one banner per message

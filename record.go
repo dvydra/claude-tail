@@ -22,6 +22,10 @@ const (
 	// typed them — rendered as a dim one-line marker, never a USER turn. See
 	// tasknote.go.
 	KindTaskNote Kind = "TASKNOTE"
+	// KindThinking is model reasoning/thinking text (agy PLANNER_RESPONSE.thinking,
+	// Claude/Amp thinking content blocks, Codex reasoning summaries). Rendered
+	// dimmed when thinking is enabled; excluded from yank, DONE, and search.
+	KindThinking Kind = "THINKING"
 )
 
 // Record is one renderable unit. Which fields are populated depends on Kind:
@@ -32,6 +36,7 @@ const (
 //	AGENTSPAWN    → Ts, AgentDesc, AgentType
 //	QUESTION      → Ts, QID, Questions
 //	TASKNOTE      → Body (already reduced to one line)
+//	THINKING      → Ts, Body (model reasoning/thinking)
 type Record struct {
 	Kind    Kind
 	Ts      string      // "YYYY-MM-DD HH:MM:SS" local time

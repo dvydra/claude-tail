@@ -1183,7 +1183,11 @@ cache/offline behavior, and capability flags. Rendering remains shared.
   functions. Run the full suite (and `-race`) before presenting.
 - **No runtime dependencies** beyond the binary. The picker *optionally* uses
   `pgrep`+`lsof` if present; never make them required.
-- Reasoning/"thinking" blocks are intentionally skipped for every agent.
+- Reasoning/"thinking" blocks lower to `KindThinking` for every agent (agy
+  `PLANNER_RESPONSE.thinking`, Claude/Amp `thinking` blocks, Codex `reasoning`
+  summaries). Rendered dimmed by default, toggled live with `h` ("hmm"),
+  `--thinking`/`--no-thinking`, `ENTIRE_TAIL_THINKING`, or the `?` panel;
+  excluded from yank, DONE, search, and trail-mention scans.
 - Per the global workflow: fresh branch per change, PR with thorough description,
   code review + security review before merge. Don't push straight to `main`.
 

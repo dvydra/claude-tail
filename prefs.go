@@ -31,6 +31,7 @@ type savedPrefs struct {
 	Theme     string `json:"theme,omitempty"`
 	ToolStyle string `json:"toolStyle,omitempty"`
 	Collapse  string `json:"collapse,omitempty"` // "5", or "0" for off
+	Thinking  *bool  `json:"thinking,omitempty"`
 }
 
 // prefsPath is where the file lives — beside the other entire-tail state

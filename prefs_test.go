@@ -11,13 +11,13 @@ func boolPtr(b bool) *bool { return &b }
 
 func TestPrefsRoundTrip(t *testing.T) {
 	home := t.TempDir()
-	in := savedPrefs{Theme: "nord", ToolStyle: "full", Collapse: "0"}
+	in := savedPrefs{Theme: "nord", ToolStyle: "full", Collapse: "0", Thinking: boolPtr(false)}
 	if err := savePrefs(home, in); err != nil {
 		t.Fatalf("savePrefs: %v", err)
 	}
 	got := loadPrefs(home)
-	if got.Theme != "nord" || got.ToolStyle != "full" || got.Collapse != "0" {
-		t.Errorf("strings did not round-trip: %+v", got)
+	if got.Theme != "nord" || got.ToolStyle != "full" || got.Collapse != "0" || got.Thinking == nil || *got.Thinking {
+		t.Errorf("prefs did not round-trip: %+v", got)
 	}
 }
 
@@ -91,6 +91,28 @@ func TestNoPrefsKeepsTheOldDefaults(t *testing.T) {
 	// paragraphs.
 	if !c.NoWrap {
 		t.Errorf("want wrap off: NoWrap=%v", c.NoWrap)
+	}
+	if !c.Thinking {
+		t.Errorf("want thinking on by default: Thinking=%v", c.Thinking)
+	}
+}
+
+func TestThinkingFlagsAndEnv(t *testing.T) {
+	c, _, err := parseCLI([]string{"--no-thinking"}, envFunc(nil), savedPrefs{})
+	if err != nil || c.Thinking {
+		t.Fatalf("--no-thinking failed: thinking=%v err=%v", c.Thinking, err)
+	}
+	c, _, _ = parseCLI([]string{"--no-thinking", "--thinking"}, envFunc(nil), savedPrefs{})
+	if !c.Thinking {
+		t.Error("--thinking did not win after --no-thinking")
+	}
+	c, _, _ = parseCLI(nil, envFunc(map[string]string{"ENTIRE_TAIL_THINKING": "0"}), savedPrefs{Thinking: boolPtr(true)})
+	if c.Thinking {
+		t.Error("ENTIRE_TAIL_THINKING=0 did not beat saved pref")
+	}
+	c, _, _ = parseCLI(nil, envFunc(nil), savedPrefs{Thinking: boolPtr(false)})
+	if c.Thinking {
+		t.Error("saved thinking=false did not beat default")
 	}
 }
 

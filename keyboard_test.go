@@ -6,6 +6,8 @@ func TestKeyActionFor(t *testing.T) {
 	cases := map[byte]keyAction{
 		't':  keyCycleTools,
 		'T':  keyCycleTheme, // shift-t cycles the theme (lowercase t stays tools)
+		'h':  keyToggleThinking,
+		'H':  keyToggleThinking,
 		'c':  keyToggleCollapse,
 		'C':  keyToggleCollapse,
 		'r':  keyReload,

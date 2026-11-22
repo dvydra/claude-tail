@@ -47,6 +47,12 @@ struct RecordView: View {
             Text("⧗ " + (record.body ?? ""))
                 .font(.caption)
                 .foregroundStyle(p.dim)
+        case .thinking:
+            Text("◦ " + (record.body ?? ""))
+                .font(.caption)
+                .foregroundStyle(p.text.opacity(0.65))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 2)
         case .agentSpawn:
             Text("▸ agent: \(record.agentDesc ?? "")" + (record.agentType.map { " (\($0))" } ?? ""))
                 .font(.caption.monospaced())

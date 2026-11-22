@@ -27,6 +27,22 @@ func TestNormalizeAgyDoneAndMsgID(t *testing.T) {
 	}
 }
 
+func TestNormalizeAgyThinking(t *testing.T) {
+	// Mid-turn PLANNER_RESPONSE with thinking + tool_calls and no content.
+	mid := []byte(`{"step_index":506,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-22T01:05:25Z","thinking":"Center the TOP HUD label.\n\n\n","tool_calls":[{"name":"run_command","args":{"CommandLine":"\"ls\""}}]}`)
+	got := normalize(AgentAgy, mid, utc)
+	if len(got) != 2 || got[0].Kind != KindThinking || got[0].Body != "Center the TOP HUD label." || got[0].Done || got[1].Kind != KindToolUse {
+		t.Fatalf("mid-turn thinking: got %+v", got)
+	}
+
+	// Final reply with both thinking and content: thinking first (not Done), content Done.
+	final := []byte(`{"step_index":450,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-22T00:45:48Z","thinking":"Checking style.","content":"All done."}`)
+	got = normalize(AgentAgy, final, utc)
+	if len(got) != 2 || got[0].Kind != KindThinking || got[0].Done || got[1].Kind != KindAssistant || !got[1].Done || got[1].Body != "All done." {
+		t.Fatalf("final with thinking: got %+v", got)
+	}
+}
+
 func TestNormalizeAgyAskQuestionAndAnswer(t *testing.T) {
 	ask := []byte(`{"step_index":10,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-07-16T08:02:44Z","tool_calls":[{"name":"ask_question","args":{"questions":"[{\"is_multi_select\":false,\"options\":[\"VS Code\",\"Vim / Neovim\"],\"question\":\"Which editor?\"}]"}}]}`)
 	got := normalize(AgentAgy, ask, utc)

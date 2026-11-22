@@ -20,12 +20,14 @@ func TestNormalizeClaudeUserString(t *testing.T) {
 
 func TestNormalizeClaudeAssistantTextAndTool(t *testing.T) {
 	line := []byte(`{"type":"assistant","timestamp":"2026-06-15T05:00:00Z","message":{"content":[
+		{"type":"thinking","thinking":"weighing options\n"},
 		{"type":"text","text":"thinking out loud"},
 		{"type":"tool_use","name":"Bash","input":{"command":"ls -la"}},
 		{"type":"tool_use","name":"Read","input":{"file_path":"/x/y.go"}}
 	]}}`)
 	got := normalize(AgentClaude, line, utc)
 	want := []Record{
+		{Kind: KindThinking, Ts: "2026-06-15 05:00:00", Body: "weighing options"},
 		{Kind: KindAssistant, Ts: "2026-06-15 05:00:00", Body: "thinking out loud"},
 		{Kind: KindToolUse, Name: "Bash", Summary: "ls -la"},
 		{Kind: KindToolUse, Name: "Read", Summary: "/x/y.go"},

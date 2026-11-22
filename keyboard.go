@@ -23,6 +23,7 @@ const (
 	keyYank
 	keyToggleMrkdwn
 	keyToggleWrap
+	keyToggleThinking // h: toggle thinking/reasoning blocks ("hmm")
 	keyDrift
 	keyTrails // g: the trail status modal (trailview.go)
 	keyFocus  // not a keyActionFor result: the `→` escape sequence decodes to it
@@ -67,6 +68,8 @@ func keyActionFor(b byte) keyAction {
 		return keyTrails
 	case 'w', 'W':
 		return keyToggleWrap
+	case 'h', 'H':
+		return keyToggleThinking
 	case 'p', 'P':
 		return keyPin
 	case sendToggle:

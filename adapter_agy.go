@@ -22,6 +22,7 @@ type agyEvent struct {
 	Status          string          `json:"status"`
 	CreatedAt       string          `json:"created_at"`
 	Content         json.RawMessage `json:"content"`
+	Thinking        string          `json:"thinking"`
 	Error           string          `json:"error"`
 	ExitCode        *int            `json:"exit_code"`
 	Model           string          `json:"model"`
@@ -78,6 +79,9 @@ func normalizeAgy(line []byte, loc *time.Location) []Record {
 
 	case ev.Type == "PLANNER_RESPONSE":
 		var out []Record
+		if thinking := strings.TrimSpace(ev.Thinking); thinking != "" {
+			out = append(out, Record{Kind: KindThinking, Ts: ts, Body: thinking})
+		}
 		done := ev.Status == "DONE" && len(ev.ToolCalls) == 0
 		if content != "" {
 			out = append(out, Record{Kind: KindAssistant, Ts: ts, Body: content, Done: done, MsgID: msgID})

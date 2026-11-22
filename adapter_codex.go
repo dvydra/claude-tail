@@ -24,6 +24,7 @@ type codexPayload struct {
 	Type      string         `json:"type"`
 	Role      string         `json:"role"`
 	Content   []codexContent `json:"content"`
+	Summary   []codexContent `json:"summary"` // reasoning summary blocks
 	Name      string         `json:"name"`
 	Arguments string         `json:"arguments"` // JSON string for function_call
 	Input     string         `json:"input"`     // custom_tool_call: freeform input (code mode: JavaScript)
@@ -62,6 +63,11 @@ func normalizeCodex(line []byte, loc *time.Location) []Record {
 			// phase is Codex's own label for the message that ends the turn,
 			// so DONE is read, not inferred (the claude stop_reason rule).
 			return []Record{{Kind: KindAssistant, Ts: ts, Body: codexJoinText(p.Content, "output_text", "text"), Done: p.Phase == "final_answer"}}
+		}
+		return nil
+	case "reasoning":
+		if t := strings.TrimSpace(codexJoinText(p.Summary, "summary_text", "text")); t != "" {
+			return []Record{{Kind: KindThinking, Ts: ts, Body: t}}
 		}
 		return nil
 	case "custom_tool_call":
