@@ -683,6 +683,19 @@ func runServeDaemon(home string, port int, getenv func(string) string, out io.Wr
 	s := newServer(home, secret, getenv)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
+
+	// The daemon runs AppleScript itself, and runs it for other entire-tail
+	// processes (see osarelay.go). A relay failure costs only the relay.
+	osaLocalOnly = true
+	if osaLn, err := listenOsaRelay(home); err != nil {
+		fmt.Fprintf(out, "serve: osa relay disabled: %v\n", err)
+	} else {
+		defer func() {
+			osaLn.Close()
+			os.Remove(osaRelayPath(home))
+		}()
+		go serveOsaRelay(osaLn, func(f string, a ...any) { fmt.Fprintf(out, f+"\n", a...) })
+	}
 	go keepAwake(ctx, s.live, func() bool { return serveKeepAwakeOn(home) && serveOnHomeNetwork(home) }, 5*time.Second, out)
 
 	srv := &http.Server{Handler: s.handler(), ReadHeaderTimeout: 10 * time.Second}

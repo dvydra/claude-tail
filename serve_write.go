@@ -13,7 +13,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -34,13 +33,11 @@ var (
 )
 
 func osaOutput(script string) (string, error) {
-	cmd := exec.Command("osascript", "-")
-	cmd.Stdin = strings.NewReader(script)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return "", fmt.Errorf("osascript: %v: %s", err, strings.TrimSpace(string(out)))
+	r := osaExec(script)
+	if r.failed() {
+		return "", fmt.Errorf("osascript: %s", r.errorText())
 	}
-	return strings.TrimSpace(string(out)), nil
+	return strings.TrimSpace(r.Stdout + r.Stderr), nil
 }
 
 // typeScript types keys into the iTerm session pane, then, after a pause,

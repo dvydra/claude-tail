@@ -44,12 +44,11 @@ func itermAvailable() bool {
 // we can lay out the workspace here without disturbing an existing split. On any
 // error (not iTerm, no window) it returns false — the caller then just tails.
 func itermSinglePane() bool {
-	out, err := exec.Command("osascript", "-e",
-		`tell application "iTerm2" to count of sessions of current tab of current window`).Output()
-	if err != nil {
+	r := osaExec(`tell application "iTerm2" to count of sessions of current tab of current window`)
+	if r.failed() {
 		return false
 	}
-	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	n, err := strconv.Atoi(strings.TrimSpace(r.Stdout))
 	return err == nil && n == 1
 }
 
@@ -78,10 +77,8 @@ func selfPath() string {
 }
 
 func osaRun(script string) error {
-	cmd := exec.Command("osascript", "-")
-	cmd.Stdin = strings.NewReader(script)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("osascript failed: %v: %s", err, strings.TrimSpace(string(out)))
+	if r := osaExec(script); r.failed() {
+		return fmt.Errorf("osascript failed: %s", r.errorText())
 	}
 	return nil
 }
@@ -149,13 +146,11 @@ func launchTailWorkspace(cfg Config, agent Agent, home, cur, pwd string) error {
 // Expected refusals are returned as text; genuine automation failures retain
 // their diagnostic output.
 func runTailWorkspace(script string) error {
-	cmd := exec.Command("osascript", "-")
-	cmd.Stdin = strings.NewReader(script)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("osascript failed: %v: %s", err, strings.TrimSpace(string(out)))
+	r := osaExec(script)
+	if r.failed() {
+		return fmt.Errorf("osascript failed: %s", r.errorText())
 	}
-	if msg := strings.TrimSpace(string(out)); msg != "" {
+	if msg := strings.TrimSpace(r.Stdout + r.Stderr); msg != "" {
 		return errors.New(msg)
 	}
 	return nil

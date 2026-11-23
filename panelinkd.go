@@ -4,6 +4,7 @@ import (
 	"bufio"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -177,10 +178,11 @@ func runningAgentPanes(home string) map[string]string {
 
 // osaOut runs an AppleScript and returns its output (osaRun discards it).
 func osaOut(script string) (string, error) {
-	cmd := exec.Command("osascript", "-")
-	cmd.Stdin = strings.NewReader(script)
-	out, err := cmd.Output()
-	return string(out), err
+	r := osaExec(script)
+	if r.failed() {
+		return r.Stdout, errors.New(r.errorText())
+	}
+	return r.Stdout, nil
 }
 
 // paneWindows maps each of the given iTerm session ids to the id of the window
