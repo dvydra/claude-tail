@@ -52,17 +52,22 @@ func threadMatches(t thread, q string) bool {
 	return false
 }
 
-// visibleThreads is the cursor's order: open threads, then parked ones.
-// Closed threads and filter misses are left out.
-func visibleThreads(ui threadsUI) (open, parked []thread) {
+// visibleThreads is the cursor's order: threads with a session running now,
+// then the other open ones, then parked ones. Running comes from the facts,
+// so until they load every thread sits in open or parked. A parked thread
+// with a running session counts as running. Closed threads and filter misses
+// are left out.
+func visibleThreads(ui threadsUI) (running, open, parked []thread) {
 	for _, t := range ui.Threads {
 		if !threadMatches(t, ui.Filter) {
 			continue
 		}
-		switch t.Meta.Status {
-		case threadParked:
+		switch {
+		case t.Meta.Status == threadClosed:
+		case ui.Facts[threadSlugOf(t)].Running != nil:
+			running = append(running, t)
+		case t.Meta.Status == threadParked:
 			parked = append(parked, t)
-		case threadClosed:
 		default:
 			open = append(open, t)
 		}
@@ -71,8 +76,27 @@ func visibleThreads(ui threadsUI) (open, parked []thread) {
 }
 
 func threadsAt(ui threadsUI) []thread {
-	o, p := visibleThreads(ui)
-	return append(o, p...)
+	r, o, p := visibleThreads(ui)
+	return append(append(r, o...), p...)
+}
+
+// withFacts swaps in a new set of facts and keeps the cursor on the thread it
+// was on, since the facts decide which threads sort to the top.
+func withFacts(ui threadsUI, m map[string]threadFacts) threadsUI {
+	ts := threadsAt(ui)
+	if len(ts) == 0 {
+		ui.Facts = m
+		return ui
+	}
+	slug := threadSlugOf(ts[max(0, min(ui.Cursor, len(ts)-1))])
+	ui.Facts = m
+	for i, t := range threadsAt(ui) {
+		if threadSlugOf(t) == slug {
+			ui.Cursor = i
+			break
+		}
+	}
+	return ui
 }
 
 func updateThreads(ui threadsUI, k treeKey, r rune) (threadsUI, threadsAction) {
@@ -117,7 +141,7 @@ func updateThreads(ui threadsUI, k treeKey, r rune) (threadsUI, threadsAction) {
 		return ui, a
 	case "openall":
 		if k == kRune && r == 'y' {
-			open, _ := visibleThreads(ui)
+			_, open, _ := visibleThreads(ui)
 			a.Kind = "openall"
 			for _, t := range open {
 				a.Slugs = append(a.Slugs, threadSlugOf(t))
@@ -216,7 +240,7 @@ func updateThreads(ui threadsUI, k treeKey, r rune) (threadsUI, threadsAction) {
 				a = threadsAction{Kind: "reopen", Slug: threadSlugOf(*cur)}
 			}
 		case 'O':
-			if open, _ := visibleThreads(ui); len(open) > 0 {
+			if _, open, _ := visibleThreads(ui); len(open) > 0 {
 				ui.Mode = "openall"
 			} else {
 				ui.Note = "no open threads in view"
@@ -259,8 +283,14 @@ func updateThreads(ui threadsUI, k treeKey, r rune) (threadsUI, threadsAction) {
 // threadsLayout returns the list window height, the number of list display
 // rows, and the detail pane height. Rows: header, list, rule, detail, footer.
 func threadsLayout(ui threadsUI) (listH, listRows, detailH int) {
-	o, p := visibleThreads(ui)
+	r, o, p := visibleThreads(ui)
 	listRows = len(o)
+	if len(r) > 0 {
+		listRows += 1 + len(r)
+		if len(o) > 0 {
+			listRows++
+		}
+	}
 	if len(p) > 0 {
 		listRows += 1 + len(p)
 	}
@@ -301,6 +331,19 @@ func threadAge(updated, today string) string {
 		return "1 day"
 	}
 	return fmt.Sprintf("%d days", n)
+}
+
+// threadLastWorked is a parked row's "last worked on": the day thread.md was
+// last written, which a handover or the park itself does.
+func threadLastWorked(updated, today string) string {
+	switch age := threadAge(updated, today); age {
+	case "":
+		return ""
+	case "today":
+		return "last worked today"
+	default:
+		return "last worked " + age + " ago"
+	}
 }
 
 func threadToneColour(tone string) string {
@@ -472,10 +515,13 @@ func renderThreads(ui threadsUI, render func(string) (string, error), knowledge 
 	var rows []string
 	row := func(s string) { rows = append(rows, truncVisible(s, w)) }
 
-	open, parked := visibleThreads(ui)
+	running, open, parked := visibleThreads(ui)
 	hdr := "threads"
 	if d, err := time.Parse("2006-01-02", ui.Today); err == nil {
 		hdr += "  " + d.Format("Monday 2 Jan")
+	}
+	if len(running) > 0 {
+		hdr += fmt.Sprintf(" · %d running", len(running))
 	}
 	hdr += fmt.Sprintf(" · %d open · %d parked", len(open), len(parked))
 	if ui.Filter != "" || ui.Mode == "filter" {
@@ -483,7 +529,7 @@ func renderThreads(ui threadsUI, render func(string) (string, error), knowledge 
 	}
 	row(tvBold + hdr + tvReset)
 
-	if len(open)+len(parked) == 0 {
+	if len(running)+len(open)+len(parked) == 0 {
 		msg := "no threads yet: run /handover in a session to start one"
 		if ui.Filter != "" {
 			msg = "no threads match /" + ui.Filter
@@ -497,9 +543,10 @@ func renderThreads(ui threadsUI, render func(string) (string, error), knowledge 
 		return strings.Join(rows, "\n")
 	}
 
-	cur := max(0, min(ui.Cursor, len(open)+len(parked)-1))
+	all := threadsAt(ui)
+	cur := max(0, min(ui.Cursor, len(all)-1))
 	nameW := 8
-	for _, t := range append(append([]thread{}, open...), parked...) {
+	for _, t := range all {
 		nameW = max(nameW, min(28, visWidth(threadDisplayName(t))))
 	}
 	var list []string
@@ -510,7 +557,7 @@ func renderThreads(ui threadsUI, render func(string) (string, error), knowledge 
 		}
 		return "  "
 	}
-	for i, t := range open {
+	openRow := func(i int, t thread) {
 		f := ui.Facts[threadSlugOf(t)]
 		text, tone := threadListStatus(t, f)
 		line := mark(i) + padVisible(truncVisible(threadDisplayName(t), nameW), nameW) + "  " + threadToneColour(tone) + text + tvReset
@@ -523,11 +570,26 @@ func renderThreads(ui threadsUI, render func(string) (string, error), knowledge 
 		}
 		list = append(list, truncVisible(line, w))
 	}
+	if len(running) > 0 {
+		list = append(list, tvDim+"── running ──"+tvReset)
+		for i, t := range running {
+			openRow(i, t)
+		}
+		if len(open) > 0 {
+			list = append(list, tvDim+"── open ──"+tvReset)
+		}
+	}
+	for j, t := range open {
+		openRow(len(running)+j, t)
+	}
 	if len(parked) > 0 {
 		list = append(list, tvDim+"── parked ──"+tvReset)
 		for j, t := range parked {
-			i := len(open) + j
+			i := len(running) + len(open) + j
 			line := tvDim + mark(i) + padVisible(truncVisible(threadDisplayName(t), nameW), nameW) + tvReset + "  " + parkedLabel(t.Meta, ui.Today)
+			if last := threadLastWorked(t.Meta.Updated, ui.Today); last != "" {
+				line += tvDim + " · " + last + tvReset
+			}
 			if i == cur {
 				curRow = len(list)
 			}
@@ -568,7 +630,7 @@ func footerFor(ui threadsUI) string {
 	case "park":
 		foot = "↑↓ pick a reason · type to add a note · ⏎ park · Esc cancel"
 	case "openall":
-		open, _ := visibleThreads(ui)
+		_, open, _ := visibleThreads(ui)
 		foot = "open " + plural(len(open), "thread") + " in new tabs here, each a fresh Claude that reassesses first? y to confirm, any other key cancels"
 	case "sweep":
 		foot = "sweep " + plural(len(sweepableInView(ui)), "parked thread") + " in a new tab: one Claude checks each, unparks the ones that need you and marks finished ones pending closure? y to confirm, any other key cancels"

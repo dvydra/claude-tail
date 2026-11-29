@@ -18,7 +18,7 @@ func TestClosedInRootStaysVisibleAndCloseMovesIt(t *testing.T) {
 	if text, tone := threadListStatus(ts[0], threadFacts{}); text != "marked closed but not moved" || tone != "risk" {
 		t.Fatalf("status = %q %q", text, tone)
 	}
-	if open, _ := visibleThreads(threadsUI{Threads: ts}); len(open) != 1 {
+	if _, open, _ := visibleThreads(threadsUI{Threads: ts}); len(open) != 1 {
 		t.Fatal("closed-in-root thread hidden from triage")
 	}
 	if err := setThreadStatus(root, "half", threadClosed, "", storeNow); err != nil {

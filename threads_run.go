@@ -250,7 +250,7 @@ func runThreadsTUI(cfg Config) error {
 		select {
 		case f := <-factsCh:
 			if f.gen == gen {
-				ui.Facts = f.m
+				ui = withFacts(ui, f.m)
 			}
 		default:
 		}

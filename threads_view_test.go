@@ -361,3 +361,57 @@ func TestDimLinesReappliesDimAfterReset(t *testing.T) {
 		t.Fatalf("dim lost after reset: %q", got)
 	}
 }
+
+func TestVisibleThreadsRunningFirst(t *testing.T) {
+	ui := tvUI()
+	ui.Facts = map[string]threadFacts{"b": {Running: &liveSession{PID: 1}}, "c": {Running: &liveSession{PID: 2}}}
+	running, open, parked := visibleThreads(ui)
+	var got []string
+	for _, ts := range [][]thread{running, open, parked} {
+		var names []string
+		for _, th := range ts {
+			names = append(names, threadSlugOf(th))
+		}
+		got = append(got, strings.Join(names, ","))
+	}
+	if want := []string{"b,c", "a", ""}; fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("sections = %q, want %q", got, want)
+	}
+	out := stripANSI(renderThreads(ui, idRender, nil))
+	r, o := strings.Index(out, "── running ──"), strings.Index(out, "── open ──")
+	if r < 0 || o < r || strings.Index(out, "beta") > o || strings.Index(out, "alpha") < o {
+		t.Fatalf("running section not above open:\n%s", out)
+	}
+	if !strings.Contains(out, "2 running · 1 open · 0 parked") {
+		t.Fatalf("header counts wrong:\n%s", out)
+	}
+}
+
+func TestRenderThreadsNoRunningNoSectionLabels(t *testing.T) {
+	out := stripANSI(renderThreads(tvUI(), idRender, nil))
+	if strings.Contains(out, "── running ──") || strings.Contains(out, "── open ──") || strings.Contains(out, "running ·") {
+		t.Fatalf("labels without running threads:\n%s", out)
+	}
+}
+
+func TestRenderThreadsParkedShowsLastWorked(t *testing.T) {
+	out := stripANSI(renderThreads(tvUI(), idRender, nil))
+	if !strings.Contains(out, "last worked 1 day ago") {
+		t.Fatalf("no last worked on parked row:\n%s", out)
+	}
+	if got := threadLastWorked("2026-11-04", "2026-11-04"); got != "last worked today" {
+		t.Fatalf("today = %q", got)
+	}
+	if got := threadLastWorked("", "2026-11-04"); got != "" {
+		t.Fatalf("no date = %q", got)
+	}
+}
+
+func TestWithFactsKeepsCursorOnThread(t *testing.T) {
+	ui := tvUI()
+	ui.Cursor = 1 // beta
+	ui = withFacts(ui, map[string]threadFacts{"b": {Running: &liveSession{PID: 1}}})
+	if got := threadSlugOf(threadsAt(ui)[ui.Cursor]); got != "b" || ui.Cursor != 0 {
+		t.Fatalf("cursor on %q at %d, want b at 0", got, ui.Cursor)
+	}
+}

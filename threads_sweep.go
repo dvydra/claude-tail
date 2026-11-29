@@ -23,7 +23,7 @@ func sweepable(t thread) bool {
 
 // sweepableInView is the parked threads in the (filtered) list that `P` covers.
 func sweepableInView(ui threadsUI) []thread {
-	_, parked := visibleThreads(ui)
+	_, _, parked := visibleThreads(ui)
 	var out []thread
 	for _, t := range parked {
 		if sweepable(t) {
