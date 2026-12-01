@@ -273,6 +273,7 @@ var trailBandBG = map[trailSev]string{
 	trailSevGood:    "48;2;30;110;50",
 	trailSevNeutral: "48;2;60;60;60",
 	trailSevMerged:  "48;2;110;60;180",
+	trailSevDeploy:  "48;2;0;105;125",
 }
 
 // trailBand paints the line on a full-width background whose colour is its

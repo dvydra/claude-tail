@@ -392,6 +392,36 @@ It polls through the `entire` CLI: every 10 seconds while an agent or gate is ru
 
 A Claude tail also sends each change to the Claude session it follows, as a one-line FYI over Claude Code's cross-session messaging, so the agent can stop polling or sleeping on CI. A busy Claude reads it between tool calls, so nothing running is cut off; an idle one starts a new turn on it, which is what you want when it handed back saying it's waiting on CI. The first summary line is never sent, and several tails on one session send each FYI once. `--no-trail-fyi` or `ENTIRE_TAIL_NO_TRAIL_FYI=1` turns it off.
 
+## Deploys: is this commit in prod?
+
+```sh
+entire-tail deploys                    # HEAD of the current repo
+entire-tail deploys 5e6dca7 --repo ~/src/entirehq/entire-api
+entire-tail deploys watch              # from inside Claude: tell this session as it lands
+entire-tail deploys watching
+entire-tail deploys unwatch <sha>      # or --all
+entire-tail deploys wait               # foreground, until every region has it
+```
+
+```
+entiredb 57f151f · fleet origin/main 5436996b3 (pinned in fleet; pods follow a few minutes later)
+  entire-backup       staging 3/3  prod 0/7 (at c9cf38d)
+  entire-ci-webhooks  staging 3/3  prod 0/7 (at c9cf38d)
+  entire-core         staging 2/2  prod 6/7 (sa-east-1 at c9cf38d)
+```
+
+It reads the fleet repo's pins: each overlay, `apps/<app>/overlays/eks-<env>-<region>/kustomization.yaml` on fleet's `origin/main`, carries `fleet.entire.io/source-revision`, which the promote PR writes. A commit is in a region when it is an ancestor of that region's pin. Apps are found by their pins, not by name: any app pinned to a commit of this repo counts, so entiredb gives entire-core, entire-ci-webhooks and entire-backup. The exit code is 0 only when every region of every app has the commit.
+
+"Pinned" means the promote PR merged. Pods pick it up a few minutes later. Everything is local git: fleet is `~/src/entirehq/fleet` (or `$ENTIRE_TAIL_FLEET`), read as last fetched (the `io.entire.repo-fetch` LaunchAgent fetches every 5 minutes). A pin the source clone doesn't have yet triggers one `git fetch` of that clone, and shows as "pin not fetched yet" if it still isn't there.
+
+`deploys watch`, run by Claude, registers the commit on its session (`~/.claude/entire-tail/deploys/<session>.json`) and returns at once. The tail on that session re-checks whenever fleet's line in `~/.cache/repo-fetch/status.tsv` changes (and every 5 minutes regardless), and when a count moves it prints a teal band and sends the same text as an FYI:
+
+```
+⇡ entiredb c9cf38d deploys · entire-backup, entire-ci-webhooks, entire-core staging 3/3, prod 7/7 · pinned everywhere
+```
+
+The watch ends when every region has the commit, or after 48 hours. It is off with the trail lines (`--no-trails`); the FYI is off with `--no-trail-fyi`.
+
 ## Subagents & pending questions (Claude)
 
 When the agent you're tailing spawns **subagents** (the `Agent`/Task tool — often

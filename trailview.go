@@ -28,6 +28,7 @@ const (
 	trailWarnANSI   = "\x1b[38;2;255;185;0m"
 	trailBadANSI    = "\x1b[38;2;251;44;54m"
 	trailMergedANSI = "\x1b[38;2;192;132;252m"
+	trailDeployANSI = "\x1b[38;2;80;200;220m"
 
 	// History squares: entire.com fills a good reading lime and anything
 	// else amber, with a dark glyph on top.
@@ -52,6 +53,8 @@ func trailSevANSI(s trailSev, theme Theme) string {
 		return trailBadANSI
 	case trailSevMerged:
 		return trailMergedANSI
+	case trailSevDeploy:
+		return trailDeployANSI
 	}
 	return theme.DimANSI
 }

@@ -66,11 +66,16 @@ func deliverTrailFYI(ctx context.Context, d trailFYIDeps, sessionID string, u tr
 	if len(u.Events) == 0 {
 		return "no events"
 	}
+	return deliverFYIText(ctx, d, sessionID, trailFYIText(u))
+}
+
+// deliverFYIText sends one line of text to the session, once across tails.
+// Trail and deploy FYIs both go through it.
+func deliverFYIText(ctx context.Context, d trailFYIDeps, sessionID, text string) string {
 	s, ok := d.Lookup(sessionID)
 	if !ok || (d.SendLive == nil && s.SocketPath == "") {
 		return "no session"
 	}
-	text := trailFYIText(u)
 	if !d.Claim(sessionID, text) {
 		return "duplicate"
 	}
@@ -177,13 +182,22 @@ func pruneTrailFYIClaims(dir string, now time.Time) {
 	}
 }
 
-// startTrailFYI runs deliveries off the render goroutine: a send waits up to two
-// seconds for Claude's receipt. A full queue drops the FYI rather than block.
+// startTrailFYI runs trail deliveries off the render goroutine. The baseline
+// and an update without events are not news and are never queued.
 func startTrailFYI(ctx context.Context, d trailFYIDeps) func(sessionID string, u trailUpdate) {
-	type job struct {
-		id string
-		u  trailUpdate
+	send := startFYISender(ctx, d)
+	return func(sessionID string, u trailUpdate) {
+		if u.Baseline || len(u.Events) == 0 {
+			return
+		}
+		send(sessionID, trailFYIText(u))
 	}
+}
+
+// startFYISender runs deliveries off the render goroutine: a send waits up to
+// two seconds for Claude's receipt. A full queue drops the FYI rather than block.
+func startFYISender(ctx context.Context, d trailFYIDeps) func(sessionID, text string) {
+	type job struct{ id, text string }
 	jobs := make(chan job, 16)
 	go func() {
 		for {
@@ -192,14 +206,14 @@ func startTrailFYI(ctx context.Context, d trailFYIDeps) func(sessionID string, u
 				return
 			case j := <-jobs:
 				sendCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-				deliverTrailFYI(sendCtx, d, j.id, j.u)
+				deliverFYIText(sendCtx, d, j.id, j.text)
 				cancel()
 			}
 		}
 	}()
-	return func(sessionID string, u trailUpdate) {
+	return func(sessionID, text string) {
 		select {
-		case jobs <- job{sessionID, u}:
+		case jobs <- job{sessionID, text}:
 		default:
 		}
 	}

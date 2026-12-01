@@ -32,6 +32,9 @@ const (
 	trailSevWarn
 	trailSevBad
 	trailSevMerged
+	// trailSevDeploy colours deploy lines (deploywatch.go). Never mixed with
+	// trail events, so its place in the order doesn't matter.
+	trailSevDeploy
 )
 
 type trailGate struct {

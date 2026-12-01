@@ -42,6 +42,7 @@ type Config struct {
 	WTFArgs          []string
 	TrailsArgs       []string
 	ThreadsArgs      []string
+	DeploysArgs      []string
 	RestoreArgs      []string
 }
 
@@ -84,6 +85,7 @@ const (
 	ActionWTF            // `entire-tail wtf`: today's session dashboard
 	ActionTrails         // `entire-tail trails`: trail-first today view
 	ActionThreads        // `entire-tail threads`: agent-facing thread commands
+	ActionDeploys        // `entire-tail deploys`: where a commit is pinned in fleet
 	ActionRestore        // `entire-tail restore`: rebuild pre-reboot iTerm tabs
 )
 
@@ -213,6 +215,10 @@ func parseCLI(args []string, getenv func(string) string, prefs savedPrefs) (Conf
 	if len(args) > 0 && args[0] == "threads" {
 		c.ThreadsArgs = append([]string(nil), args[1:]...)
 		return c, ActionThreads, nil
+	}
+	if len(args) > 0 && args[0] == "deploys" {
+		c.DeploysArgs = append([]string(nil), args[1:]...)
+		return c, ActionDeploys, nil
 	}
 	if len(args) > 0 && args[0] == "restore" {
 		c.RestoreArgs = append([]string(nil), args[1:]...)

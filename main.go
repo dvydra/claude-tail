@@ -87,6 +87,12 @@ func main() {
 	case ActionThreads:
 		runThreads(cfg)
 		return
+	case ActionDeploys:
+		code, err := runDeploys(cfg.DeploysArgs, firstNonEmpty(os.Getenv("HOME"), mustHome()), os.Getenv, os.Stdout)
+		if err != nil {
+			die(err.Error())
+		}
+		os.Exit(code)
 	case ActionRestore:
 		if err := runRestore(cfg.RestoreArgs, cfg, firstNonEmpty(os.Getenv("HOME"), mustHome()), os.Stdin, os.Stdout); err != nil {
 			die("restore: " + err.Error())
@@ -498,6 +504,22 @@ func tailSession(cfg Config, agent Agent, session, home, pwd string, scanner *co
 			if (agent == AgentClaude || agent == AgentAgy) && !cfg.NoTrailFYI {
 				trailFYI = startTrailFYI(trailCtx, defaultTrailFYIDepsFor(home, agent))
 			}
+		}
+	}
+	// Deploy watches (deploywatch.go): `entire-tail deploys watch`, run by the
+	// agent, registers a commit on this session; the tail prints a line and
+	// sends an FYI as fleet pins it region by region. Needs only git.
+	var deploys *deployWatcher
+	deployCh := make(chan deployUpdate, 8)
+	deployFYI := func(string, string) {}
+	if (agent == AgentClaude || agent == AgentAgy) && isCharDevice(os.Stdout) && !cfg.NoTrails {
+		deploys = newDeployWatcher(defaultDeployWatcherDeps(home), deployCh)
+		deploys.Follow(session)
+		deployCtx, deployStop := context.WithCancel(context.Background())
+		defer deployStop()
+		go deploys.Run(deployCtx)
+		if !cfg.NoTrailFYI {
+			deployFYI = startFYISender(deployCtx, defaultTrailFYIDepsFor(home, agent))
 		}
 	}
 	// liveEmit is emit plus mention tracking, for lines read for the first
@@ -925,6 +947,14 @@ func tailSession(cfg Config, agent Agent, session, home, pwd string, scanner *co
 				out.Flush()
 				trailFYI(sessionIDFromPath(cur), u)
 			}
+		case u := <-deployCh:
+			// A watched commit reached more regions. Kept with the trail notes
+			// so a re-render puts it back in place.
+			n := trailNoteRec{Path: cur, Offset: offset, Text: u.Line, Sev: trailSevDeploy}
+			trailNotes = append(trailNotes, n)
+			r.trailNote(trailBandFor(n), false)
+			out.Flush()
+			deployFYI(sessionIDFromPath(cur), u.FYI)
 		case code := <-codeCh:
 			// Quit: restore the terminal and do the final flush here, on the
 			// sole writer goroutine (130 for Ctrl-C/SIGINT, 0 for q/Ctrl-D/SIGTERM).
@@ -1192,6 +1222,9 @@ func tailSession(cfg Config, agent Agent, session, home, pwd string, scanner *co
 					idle = 0
 				} else if idle++; idle >= rolloverIdleTicks {
 					if rollover() {
+						if deploys != nil {
+							deploys.Follow(cur)
+						}
 						if tracker != nil {
 							tracker.Follow(cur)
 						}
@@ -1715,6 +1748,18 @@ SUBCOMMANDS:
                             handover-sessions skill). Docs go to
                             $ENTIRE_TAIL_HANDOVER_VAULT/Entire/Handover/YYYY-MM-DD/
                             (default: the iCloud Obsidian vault).
+  deploys [<sha>] [--repo <dir>]
+                            Where a commit (default HEAD of the current repo) is
+                            pinned in fleet, per app, env and region. Apps are
+                            found by their pins, so entiredb gives entire-core,
+                            entire-ci-webhooks and entire-backup. Exit 0 when
+                            every region has it.
+                              deploys watch [<sha>]     the tail on this session prints a
+                                                        line and sends an FYI as counts change
+                              deploys unwatch <sha>|--all
+                              deploys watching
+                              deploys wait [<sha>]      foreground, until every region has it
+                            Fleet: ~/src/entirehq/fleet or $ENTIRE_TAIL_FLEET (origin/main).
   tap start|status|stop|install|uninstall
                             The API tap: a local reverse proxy (127.0.0.1:%d)
                             that agents launched from the tree are pointed at
