@@ -110,12 +110,16 @@ func parseDeployPins(out string) []deployPin {
 const (
 	deployHas = iota
 	deployMissing
-	deployUnknown // the pin's commit isn't in the local clone yet
+	deployUnknown   // the pin's commit isn't in the local clone yet
+	deployNotNeeded // nothing between the pin and the commit is in the app's deploy paths
 )
 
 type deployCell struct {
 	Region, Rev string
 	State       int
+	Need        string    // missing: the oldest commit since the pin in the app's deploy paths
+	NeedAt      time.Time // its commit time
+	NeedFile    string    // one of its files that matched
 }
 
 type deployEnv struct {
@@ -125,7 +129,7 @@ type deployEnv struct {
 
 func (e deployEnv) count() (have, total int) {
 	for _, c := range e.Cells {
-		if c.State == deployHas {
+		if c.State == deployHas || c.State == deployNotNeeded {
 			have++
 		}
 	}
@@ -133,8 +137,24 @@ func (e deployEnv) count() (have, total int) {
 }
 
 type deployApp struct {
-	App  string
-	Envs []deployEnv
+	App      string
+	Envs     []deployEnv
+	Filtered bool   // the repo's deploy path filters cover this app
+	Stuck    string // why its deploy looks stuck, or ""
+	Hint     string // a softer note for an app with no filter, or ""
+}
+
+// nothingToDeploy reports whether no region needs a new pin for the commit:
+// nothing since any of its pins touched its deploy paths.
+func (a deployApp) nothingToDeploy() bool {
+	for _, e := range a.Envs {
+		for _, c := range e.Cells {
+			if c.State != deployNotNeeded {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 type deployStatus struct {
@@ -166,6 +186,9 @@ func (s deployStatus) Counts() map[string]string {
 		for _, e := range a.Envs {
 			h, t := e.count()
 			m[a.App+"/"+e.Env] = fmt.Sprintf("%d/%d", h, t)
+		}
+		if a.Stuck != "" {
+			m[a.App+"/stuck"] = a.Stuck
 		}
 	}
 	return m
@@ -304,6 +327,7 @@ func checkDeploys(fleet, repo, sha string, fetch bool) (deployStatus, error) {
 	if len(st.Apps) == 0 {
 		return st, fmt.Errorf("no fleet app is pinned to a commit of %s", repo)
 	}
+	analyseDeployGaps(&st, full)
 	return st, nil
 }
 
@@ -358,16 +382,49 @@ func deployReport(s deployStatus) string {
 		w = max(w, len(a.App))
 	}
 	for _, a := range s.Apps {
-		var parts []string
-		for _, e := range a.Envs {
-			parts = append(parts, deployEnvSummary(e, true))
-		}
-		fmt.Fprintf(&b, "  %-*s  %s\n", w, a.App, strings.Join(parts, "  "))
+		fmt.Fprintf(&b, "  %-*s  %s\n", w, a.App, deployAppSummary(a, true, "  "))
 	}
 	if s.Done() {
-		fmt.Fprintf(&b, "%s is pinned in every region.\n", s.Short)
+		fmt.Fprintf(&b, "%s is %s.\n", s.Short, s.doneWords())
 	}
 	return b.String()
+}
+
+// deployAppSummary is one app's envs, or "nothing to deploy", plus whether it
+// looks stuck.
+func deployAppSummary(a deployApp, detail bool, sep string) string {
+	var s string
+	if a.nothingToDeploy() {
+		s = "nothing to deploy (no change in its deploy paths)"
+	} else {
+		var parts []string
+		for _, e := range a.Envs {
+			parts = append(parts, deployEnvSummary(e, detail))
+		}
+		s = strings.Join(parts, sep)
+	}
+	if a.Stuck != "" {
+		s += " · " + a.Stuck
+	}
+	if a.Hint != "" && detail {
+		s += " · " + a.Hint
+	}
+	return s
+}
+
+// doneWords: "pinned in every region", or, when some apps didn't need it,
+// "pinned everywhere it needs to be".
+func (s deployStatus) doneWords() string {
+	for _, a := range s.Apps {
+		for _, e := range a.Envs {
+			for _, c := range e.Cells {
+				if c.State == deployNotNeeded {
+					return "pinned everywhere it needs to be"
+				}
+			}
+		}
+	}
+	return "pinned in every region"
 }
 
 // deployChangeText is the line a watch prints when counts move: the apps
@@ -377,19 +434,17 @@ func deployChangeText(s deployStatus, prev map[string]string) string {
 	groups := map[string][]string{}
 	var order []string
 	for _, a := range s.Apps {
-		changed := false
-		var parts []string
+		changed := prev[a.App+"/stuck"] != cur[a.App+"/stuck"]
 		for _, e := range a.Envs {
 			k := a.App + "/" + e.Env
 			if prev[k] != cur[k] {
 				changed = true
 			}
-			parts = append(parts, deployEnvSummary(e, false))
 		}
 		if !changed {
 			continue
 		}
-		sig := strings.Join(parts, ", ")
+		sig := deployAppSummary(a, false, ", ")
 		if groups[sig] == nil {
 			order = append(order, sig)
 		}
@@ -403,7 +458,7 @@ func deployChangeText(s deployStatus, prev map[string]string) string {
 		out = append(out, strings.Join(groups[sig], ", ")+" "+sig)
 	}
 	if s.Done() {
-		out = append(out, "pinned everywhere")
+		out = append(out, strings.Replace(s.doneWords(), "in every region", "everywhere", 1))
 	}
 	return strings.Join(out, " · ")
 }

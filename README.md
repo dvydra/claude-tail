@@ -420,7 +420,20 @@ It reads the fleet repo's pins: each overlay, `apps/<app>/overlays/eks-<env>-<re
 ⇡ entiredb c9cf38d deploys · entire-backup, entire-ci-webhooks, entire-core staging 3/3, prod 7/7 · pinned everywhere
 ```
 
-The watch ends when every region has the commit, or after 48 hours. It is off with the trail lines (`--no-trails`); the FYI is off with `--no-trail-fyi`.
+### Nothing to deploy, and stuck deploys (entiredb)
+
+entiredb deploys only the apps a main run's own commit touched (`dorny/paths-filter` over `.github/deploy-path-filters.yml`), and only one run waits in the queue. Two things follow, and both are shown when the repo has that file:
+
+- **Nothing to deploy:** if nothing between an app's pin and your commit is in that app's paths, the app never needs a new pin for it. It counts as done, so a docs-only commit finishes at once.
+- **Stuck:** if a run that would have deployed an app was replaced before it started, a later run that touched other paths won't pick it up. An app is called stuck when the change in its paths is 20 minutes old and another app of the repo is already pinned past it (a later run finished), or once it is an hour old regardless. If staging has it and prod doesn't after an hour, it says the promote didn't land.
+
+```
+  entire-ci-webhooks  staging 0/3 (at c9cf38d)  prod 0/7 (at c9cf38d) · stuck: 3a1b2c4 changed cmd/entire-ci-webhooks/main.go 42m ago and no deploy of entire-ci-webhooks has run since
+```
+
+Filters map to apps by their `cmd/<app>/**` entry. Other repos deploy every app on every build, so they keep the plain counts, plus a hint when an app is an hour behind other apps of the same repo that already have the commit. A watch sends an FYI when an app becomes stuck.
+
+The watch ends when every region has the commit (or doesn't need it), or after 48 hours. It is off with the trail lines (`--no-trails`); the FYI is off with `--no-trail-fyi`.
 
 ## Subagents & pending questions (Claude)
 

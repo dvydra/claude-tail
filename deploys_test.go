@@ -222,9 +222,9 @@ func TestDeployChangeText(t *testing.T) {
 		return e
 	}
 	st := deployStatus{Name: "entiredb", Short: "c9cf38d", Apps: []deployApp{
-		{"entire-backup", []deployEnv{env("staging", 3, 3), env("prod", 2, 7)}},
-		{"entire-ci-webhooks", []deployEnv{env("staging", 3, 3), env("prod", 2, 7)}},
-		{"entire-core", []deployEnv{env("staging", 2, 2), env("prod", 2, 7)}},
+		{App: "entire-backup", Envs: []deployEnv{env("staging", 3, 3), env("prod", 2, 7)}},
+		{App: "entire-ci-webhooks", Envs: []deployEnv{env("staging", 3, 3), env("prod", 2, 7)}},
+		{App: "entire-core", Envs: []deployEnv{env("staging", 2, 2), env("prod", 2, 7)}},
 	}}
 	prev := map[string]string{
 		"entire-backup/staging": "3/3", "entire-backup/prod": "0/7",
@@ -335,7 +335,7 @@ func TestDeployWatcherStep(t *testing.T) {
 			}
 			e.Cells = append(e.Cells, deployCell{Region: []string{"eu-west-2", "us-east-2"}[i], Rev: "x", State: s})
 		}
-		return deployStatus{Name: "entiredb", SHA: w0.SHA, Short: "c9cf38d", Apps: []deployApp{{"entire-core", []deployEnv{e}}}}
+		return deployStatus{Name: "entiredb", SHA: w0.SHA, Short: "c9cf38d", Apps: []deployApp{{App: "entire-core", Envs: []deployEnv{e}}}}
 	}
 	ch := make(chan deployUpdate, 8)
 	w := newDeployWatcher(deployWatcherDeps{

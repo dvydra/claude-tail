@@ -1760,6 +1760,9 @@ SUBCOMMANDS:
                               deploys watching
                               deploys wait [<sha>]      foreground, until every region has it
                             Fleet: ~/src/entirehq/fleet or $ENTIRE_TAIL_FLEET (origin/main).
+                            Where the repo has .github/deploy-path-filters.yml
+                            (entiredb), apps the commit didn't touch show "nothing to
+                            deploy" and a skipped deploy shows "stuck".
   tap start|status|stop|install|uninstall
                             The API tap: a local reverse proxy (127.0.0.1:%d)
                             that agents launched from the tree are pointed at
