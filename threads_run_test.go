@@ -144,14 +144,14 @@ func TestNewWorkspaceScriptPromptHasNoNestedQuotes(t *testing.T) {
 	}
 }
 
-func stubThreadSeams(t *testing.T, osaErr error) (osaCalls, execCalls *int) {
+func stubThreadSeams(t *testing.T, osaErr error) (osaCalls *int, scripts *[]string) {
 	t.Helper()
-	po, pe := threadsOsa, threadsExec
-	o, e := 0, 0
-	threadsOsa = func(string) error { o++; return osaErr }
-	threadsExec = func(string) error { e++; return nil }
-	t.Cleanup(func() { threadsOsa, threadsExec = po, pe })
-	return &o, &e
+	po := threadsOsa
+	o := 0
+	var got []string
+	threadsOsa = func(s string) error { o++; got = append(got, s); return osaErr }
+	t.Cleanup(func() { threadsOsa = po })
+	return &o, &got
 }
 
 func openFixture(t *testing.T) (string, thread) {
@@ -166,46 +166,58 @@ func openFixture(t *testing.T) (string, thread) {
 }
 
 func TestOpenThreadRefusesRunningWithoutFacts(t *testing.T) {
-	_, execs := stubThreadSeams(t, nil)
+	osas, _ := stubThreadSeams(t, nil)
 	root, th := openFixture(t)
 	th.Meta.Sessions = []threadSessionRef{{Agent: "claude", ID: "sess-1"}}
 	live := []liveSession{{SessionID: "sess-1", PID: 7, Cwd: "/w"}}
 	note := openThreadWith(root, "", th, false, live, "/bin/et", "claude", nil, func() string { return "x" })
-	if note != "already running in /w (pid 7)" || *execs != 0 {
-		t.Fatalf("note=%q execs=%d", note, *execs)
+	if note != "already running in /w (pid 7)" || *osas != 0 {
+		t.Fatalf("note=%q osas=%d", note, *osas)
 	}
 }
 
 func TestOpenThreadRefusesAgentInWorktree(t *testing.T) {
-	osas, execs := stubThreadSeams(t, nil)
+	osas, _ := stubThreadSeams(t, nil)
 	root, th := openFixture(t)
 	wt := th.Meta.Claims[0].Path
 	live := []liveSession{{SessionID: "someone-else", PID: 11, Cwd: wt + "/sub"}}
 	note := openThreadWith(root, filepath.Dir(wt), th, false, live, "/bin/et", "claude", nil, func() string { return "x" })
-	if note != "an agent is already running in ~/"+filepath.Base(wt)+" (pid 11)" || *osas != 0 || *execs != 0 {
-		t.Fatalf("note=%q osas=%d execs=%d", note, *osas, *execs)
+	if note != "an agent is already running in ~/"+filepath.Base(wt)+" (pid 11)" || *osas != 0 {
+		t.Fatalf("note=%q osas=%d", note, *osas)
 	}
 }
 
 func TestOpenThreadFailedOsaRegistersNothing(t *testing.T) {
-	_, execs := stubThreadSeams(t, errors.New("boom"))
+	stubThreadSeams(t, errors.New("boom"))
 	root, th := openFixture(t)
 	note := openThreadWith(root, "", th, false, nil, "/bin/et", "claude", nil, func() string { return "11111111-2222-4333-8444-555555555555" })
-	if note != "boom" || *execs != 0 {
-		t.Fatalf("note=%q execs=%d", note, *execs)
+	if note != "could not open the tab: boom" {
+		t.Fatalf("note=%q", note)
 	}
 	if got := loadThreads(root)[0].Meta.Sessions; len(got) != 0 {
 		t.Fatalf("registered %v", got)
 	}
 }
 
-func TestOpenThreadRegistersAfterOsaBeforeExec(t *testing.T) {
-	_, execs := stubThreadSeams(t, nil)
+// ⏎ opens the thread in a NEW tab of the current window and selects it,
+// leaving the triage screen running in its own tab; the session is recorded
+// once the tab exists.
+func TestOpenThreadOpensNewTabAndRegisters(t *testing.T) {
+	osas, scripts := stubThreadSeams(t, nil)
 	root, th := openFixture(t)
 	id := "11111111-2222-4333-8444-555555555555"
-	openThreadWith(root, "", th, false, nil, "/bin/et", "claude", nil, func() string { return id })
-	if *execs != 1 {
-		t.Fatalf("execs=%d", *execs)
+	note := openThreadWith(root, "", th, false, nil, "/bin/et", "claude", nil, func() string { return id })
+	if *osas != 1 || note != "opened Open me in a new tab" {
+		t.Fatalf("osas=%d note=%q", *osas, note)
+	}
+	sc := (*scripts)[0]
+	for _, want := range []string{"create tab with default profile command", "--session-id", "--follow-session", id, "select nt"} {
+		if !strings.Contains(sc, want) {
+			t.Fatalf("script lacks %q:\n%s", want, sc)
+		}
+	}
+	if strings.Contains(sc, "select home") {
+		t.Fatalf("script goes back to the triage tab:\n%s", sc)
 	}
 	got := loadThreads(root)[0].Meta.Sessions
 	if len(got) != 1 || got[0].ID != id {

@@ -89,12 +89,12 @@ func breakThreadFile(t *testing.T, th thread) {
 }
 
 func TestOpenThreadFreshStopsWhenRegisterFails(t *testing.T) {
-	_, execs := stubThreadSeams(t, nil)
+	osas, _ := stubThreadSeams(t, nil)
 	root, th := openFixture(t)
 	breakThreadFile(t, th)
 	note := openThreadWith(root, "", th, false, nil, "/bin/et", "claude", nil, func() string { return "11111111-2222-4333-8444-555555555555" })
-	if note == "" || *execs != 0 {
-		t.Fatalf("note=%q execs=%d", note, *execs)
+	if !strings.Contains(note, "could not record the session") || *osas != 1 {
+		t.Fatalf("note=%q osas=%d", note, *osas)
 	}
 }
 

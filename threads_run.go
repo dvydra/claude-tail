@@ -15,12 +15,9 @@ import (
 
 // Seams: tests must never run osascript or replace the process.
 var (
-	threadsOsa  = osaRun
-	threadsExec = execAgent
-	// threadsItermOK reports whether an unsplit iTerm tab is there to take the workspace.
-	threadsItermOK = func() bool { return itermAvailable() && itermSinglePane() }
-	// threadsNote prints a line the user sees before the agent takes the pane.
-	threadsNote = func(s string) { fmt.Fprintln(os.Stderr, s) }
+	threadsOsa = osaRun
+	// threadsItermOK reports whether iTerm is there to take a new tab.
+	threadsItermOK = itermAvailable
 )
 
 // threadLaunchEnv supplies what needs IO to build a launch: the account and
@@ -127,28 +124,6 @@ func threadResumeWith(t thread, f threadFacts, self, claudeBin string, env threa
 		return agyWorkspaceScript(cwd, newest.ID, self, bin, true), newest, ""
 	}
 	return workspaceScript(cwd, newest.ID, self, paneBin(claudeBin), acct, tap), newest, ""
-}
-
-// threadsStart is startWorkspace through the seams. It returns only on failure.
-// before runs after the panes exist and before pane A replaces the process,
-// so nothing is recorded for a launch that failed.
-func threadsStart(w workspaceLaunch, before func() error) error {
-	if err := threadsOsa(w.Script); err != nil {
-		return err
-	}
-	if before != nil {
-		if err := before(); err != nil {
-			return err
-		}
-	}
-	if !w.InPlace {
-		os.Exit(0)
-	}
-	if err := threadsExec(w.Agent); err != nil {
-		fmt.Fprintln(os.Stderr, "entire-tail: start the agent with: "+w.Agent)
-		return err
-	}
-	return nil
 }
 
 // threadKnowledge reads a thread's knowledge.md, live or closed.
@@ -290,8 +265,10 @@ func runThreadsTUI(cfg Config) error {
 					loadFacts(ui.Threads)
 				}
 			case "open", "reopen":
-				ui.Note = openThread(cfg, home, root, ui, a.Slug, a.Kind == "reopen", tty, saved, restore)
-				io.WriteString(tty, "\x1b[?1049h\x1b[?25l")
+				ui.Note = openThread(cfg, home, root, ui, a.Slug, a.Kind == "reopen")
+				ui.Threads = loadThreads(root)
+				ui.Facts = nil
+				loadFacts(ui.Threads)
 			case "openall":
 				ui.Note = openAllThreads(cfg, home, root, ui, a.Slugs)
 				ui.Threads = loadThreads(root)
@@ -320,14 +297,15 @@ func runningFor(t thread, live []liveSession) *liveSession {
 	return nil
 }
 
-// openThreadWith launches t's workspace: a fresh session, or with resume its
-// newest one. The running-session guards use ONLY the live list read now,
-// never the background facts: those are a snapshot from when the screen last
-// loaded, and a tab closed since then would still read as running (it did:
-// `O`, close a tab, `⏎` refused). One of the thread's own sessions running
-// anywhere, or any agent running inside one of its worktrees, refuses. A
-// session is registered only after the panes exist. It returns a note on
-// refusal or failure and does not return at all on success.
+// openThreadWith opens t's workspace in a new tab of the current window, the
+// way `O` and the spawn-workspace skill do: a fresh session, or with resume its
+// newest one. The triage screen keeps running in its own tab. The
+// running-session guards use ONLY the live list read now, never the background
+// facts: those are a snapshot from when the screen last loaded, and a tab
+// closed since then would still read as running (it did: `O`, close a tab, `⏎`
+// refused). One of the thread's own sessions running anywhere, or any agent
+// running inside one of its worktrees, refuses. A session is registered only
+// after the tab exists. It returns the note for the footer.
 func openThreadWith(root, home string, t thread, resume bool, live []liveSession, self, bin string, env threadLaunchEnv, newID func() string) string {
 	f := threadFacts{Running: runningFor(t, live)}
 	if f.Running == nil {
@@ -346,29 +324,23 @@ func openThreadWith(root, home string, t thread, resume bool, live []liveSession
 	if refuse != "" {
 		return refuse
 	}
-	slug := threadSlugOf(t)
-	err := threadsStart(w, func() error {
-		if ref.ID == "" {
-			return nil
-		}
-		err := registerSession(root, slug, ref.Agent, ref.ID)
-		if err != nil && resume {
-			// The panes exist and the session is already on the thread;
-			// recording it again is bookkeeping, so say so and carry on.
-			threadsNote("entire-tail: opened the thread, but could not record the session against it: " + err.Error())
-			return nil
-		}
-		return err
-	})
-	if err != nil {
-		return err.Error()
+	name := threadDisplayName(t)
+	tab := restoreTab{Label: name, Agent: w.Agent, Tail: w.Tail, Shell: w.Shell}
+	if err := threadsOsa(openTabScript(paneShell(), tab)); err != nil {
+		return "could not open the tab: " + err.Error()
 	}
-	return ""
+	note := "opened " + name + " in a new tab"
+	if ref.ID == "" {
+		return note
+	}
+	if err := registerSession(root, threadSlugOf(t), ref.Agent, ref.ID); err != nil {
+		note += "; could not record the session on it: " + err.Error()
+	}
+	return note
 }
 
-// openThread finds the thread and opens it. It leaves the alt screen first and
-// puts the terminal back when the launch fails.
-func openThread(cfg Config, home, root string, ui threadsUI, slug string, resume bool, tty *os.File, saved string, restore func()) string {
+// openThread finds the thread and opens it in a new tab.
+func openThread(cfg Config, home, root string, ui threadsUI, slug string, resume bool) string {
 	var t thread
 	found := false
 	for _, c := range ui.Threads {
@@ -380,7 +352,7 @@ func openThread(cfg Config, home, root string, ui threadsUI, slug string, resume
 		return "thread not found"
 	}
 	if !threadsItermOK() {
-		return "open threads from an unsplit iTerm tab to get a workspace"
+		return "opening a thread needs iTerm"
 	}
 	var warn bytes.Buffer // stderr is invisible under the alt screen
 	bin := resolveClaudeBin(cfg, exec.LookPath, &warn)
@@ -402,9 +374,7 @@ func openThread(cfg Config, home, root string, ui threadsUI, slug string, resume
 		}
 		return accountEnvPrefix(prof), tapEnvPrefix(tapBaseURL(home)), cwd
 	}
-	restore()
 	note := openThreadWith(root, home, t, resume, threadsLiveNow(home), selfPath(), bin, env, newSessionID)
-	_, _ = setRawTimed(tty)
 	return strings.TrimSpace(warn.String() + " " + note)
 }
 
@@ -468,6 +438,13 @@ func openAllScript(sh string, tabs []restoreTab) string {
 	return b.String()
 }
 
+// openTabScript adds one tab to the CURRENT window with splitScript's layout
+// and leaves it selected, so ⏎ lands you in the thread you opened. The triage
+// screen keeps running in the tab it was in.
+func openTabScript(sh string, tab restoreTab) string {
+	return strings.Replace(openAllScript(sh, []restoreTab{tab}), "\tselect home\n", "\tselect nt\n", 1)
+}
+
 // openAllWith opens picks as new tabs of the current window and records each
 // session on its thread once the tabs exist. It returns the note for the footer.
 func openAllWith(root string, picks []openAllPick, skipped []string) string {
@@ -502,8 +479,8 @@ func openAllWith(root string, picks []openAllPick, skipped []string) string {
 	return note
 }
 
-// openAllThreads opens every thread named in slugs. Unlike ⏎ it needs no
-// unsplit tab: it makes its own window and the triage screen stays put.
+// openAllThreads opens every thread named in slugs, each in a new tab of the
+// current window; the triage screen stays put.
 func openAllThreads(cfg Config, home, root string, ui threadsUI, slugs []string) string {
 	if !itermAvailable() {
 		return "open all needs iTerm"

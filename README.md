@@ -1000,8 +1000,8 @@ A thread is one piece of work that outlives any single agent session. Each lives
 
 | Key | Does |
 | --- | --- |
-| `⏎` | open the thread as a fresh Claude session primed to read its files and reassess where it stands, in the 3-pane iTerm workspace (unsplit tab only). It never resumes an old session |
-| `r` | reopen the thread's newest session: Claude resumes it, Amp continues it, in the same 3-pane workspace |
+| `⏎` | open the thread as a fresh Claude session primed to read its files and reassess where it stands, in a new 3-pane tab of the current window, which it switches to. The triage screen keeps running in its own tab. It never resumes an old session |
+| `r` | reopen the thread's newest session: Claude resumes it, Amp continues it, in a new 3-pane tab the same way |
 | `O` | open every open thread in the (filtered) list, each as a fresh Claude session in a new tab of the current window, asked to reassess the thread and report before changing anything. Asks `y` first; skips threads with a session already running |
 | `P` | sweep the parked threads in the (filtered) list: one fresh Claude session in a new tab checks each against what it waits on (trails, Linear, Slack, Plain, git). It unparks a thread when something changed and the next action is yours, marks it **pending closure** when the work looks finished, and leaves the rest alone, then prints a table of verdicts. It only reads from those sources. Skips someday, pending closure, and threads with a session running. Asks `y` first |
 | `p` | park: pick a reason, optionally type a note (see below) |

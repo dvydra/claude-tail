@@ -59,7 +59,7 @@ func TestThreadResumeNeedsASession(t *testing.T) {
 // tab was then closed, and ⏎ still refused "already running". The guard reads
 // only the live list now; with that session gone, the thread opens.
 func TestOpenThreadAfterItsSessionExited(t *testing.T) {
-	_, execs := stubThreadSeams(t, nil)
+	osas, _ := stubThreadSeams(t, nil)
 	root, th := openFixture(t)
 	id := "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
 	th.Meta.Sessions = []threadSessionRef{{Agent: "claude", ID: id}}
@@ -67,25 +67,24 @@ func TestOpenThreadAfterItsSessionExited(t *testing.T) {
 	if note := openThreadWith(root, "", th, false, running, "/bin/et", "claude", nil, func() string { return "x" }); !strings.Contains(note, "already running") {
 		t.Fatalf("while running: note=%q", note)
 	}
-	if note := openThreadWith(root, "", th, false, nil, "/bin/et", "claude", nil, func() string { return "x" }); note != "" || *execs != 1 {
-		t.Fatalf("after exit: note=%q execs=%d", note, *execs)
+	if note := openThreadWith(root, "", th, false, nil, "/bin/et", "claude", nil, func() string { return "x" }); !strings.Contains(note, "new tab") || *osas != 1 {
+		t.Fatalf("after exit: note=%q osas=%d", note, *osas)
 	}
 }
 
-func TestReopenExecsWhenRegisterFails(t *testing.T) {
-	_, execs := stubThreadSeams(t, nil)
-	var notes []string
-	prev := threadsNote
-	threadsNote = func(s string) { notes = append(notes, s) }
-	t.Cleanup(func() { threadsNote = prev })
+// r opens the resumed session in a new tab too. When recording it fails the
+// tab is already open, so the note says so rather than claiming a failure.
+func TestReopenOpensTabWhenRegisterFails(t *testing.T) {
+	osas, scripts := stubThreadSeams(t, nil)
 	root, th := openFixture(t)
-	th.Meta.Sessions = []threadSessionRef{{Agent: "claude", ID: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"}}
+	id := "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+	th.Meta.Sessions = []threadSessionRef{{Agent: "claude", ID: id}}
 	breakThreadFile(t, th) // after load, so registerSession fails
 	note := openThreadWith(root, "", th, true, nil, "/bin/et", "claude", nil, func() string { return "x" })
-	if note != "" || *execs != 1 {
-		t.Fatalf("note=%q execs=%d", note, *execs)
+	if *osas != 1 || !strings.Contains(note, "in a new tab; could not record the session") {
+		t.Fatalf("note=%q osas=%d", note, *osas)
 	}
-	if len(notes) != 1 || !strings.Contains(notes[0], "could not record the session") {
-		t.Fatalf("notes = %q", notes)
+	if sc := (*scripts)[0]; !strings.Contains(sc, "--resume") || !strings.Contains(sc, id) {
+		t.Fatalf("script: %s", (*scripts)[0])
 	}
 }

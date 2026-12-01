@@ -199,7 +199,10 @@ Everything downstream is agent-agnostic and consumes only `Record`s.
   frame. `threads_view.go` is the pure triage screen, split reduce/render like
   `tree.go`, and `threads_run.go` is the tty driver plus `threadLaunch`, which
   turns `⏎` into a FRESH Claude session primed with `threadReassessPrompt` in
-  the 3-pane workspace (unsplit iTerm tab only; otherwise a note). It never
+  a NEW 3-pane tab of the current window (`openTabScript`, the `O` and
+  spawn-workspace route), selected once it opens; the triage screen keeps
+  running in its own tab and reloads. It used to replace the triage pane and
+  needed an unsplit tab; Daniel asked for the new-tab route. It never
   resumes an old session, even when the thread has one: that was the behaviour
   once and Daniel rejected it, since the thread files are the handover and an
   old session drags its stale context back. `threadFreshTarget` (claim first,
