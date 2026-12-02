@@ -186,7 +186,7 @@ func newServer(home, secret string, getenv func(string) string) *server {
 	}
 	s.loadTrails = func() (trailsCatalog, error) { return loadTrails(home) }
 	s.paneOf = func(pid int) string { return servePaneOf(pid) }
-	s.tabs.run = serveTabColorsRun
+	s.tabs.run = terminal.TabColors
 	s.newID = newSessionID
 	s.self = selfPath
 	s.claudeBin = func() string {

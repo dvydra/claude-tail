@@ -44,14 +44,14 @@ func planTab(t layoutTab, env restoreEnv) restoreTab {
 		}
 		dir := workspaceCwd(path)
 		acct := accountEnvPrefix(profileByName(env.Home, profileForPath(env.Home, path)))
-		w := workspaceScript(dir, t.Session, env.Self, env.ClaudeBin, acct, env.TapEnv)
+		w := resumeWorkspaceLaunch(dir, t.Session, env.Self, env.ClaudeBin, acct, env.TapEnv)
 		label := tildify(dir, env.Home)
 		if b := loadClaudeMeta(path).Branch; b != "" {
 			label += " · " + b
 		}
 		return restoreTab{Label: label + " · " + shortID(t.Session), Agent: w.Agent, Tail: w.Tail, Shell: w.Shell}
 	case t.Agent == AgentAmp && validAmpThreadID(t.Session):
-		w := ampWorkspaceScript(cwd, t.Session, env.Self, env.AmpBin, false)
+		w := ampWorkspaceLaunch(cwd, t.Session, env.Self, env.AmpBin, false)
 		return restoreTab{Label: tildify(cwd, env.Home) + " · " + t.Session, Agent: w.Agent, Tail: w.Tail, Shell: w.Shell}
 	case t.Agent == AgentAgy && validSessionID(t.Session):
 		if p := agyTranscriptPath(agyRoot(env.Home), t.Session); !isFile(p) {
@@ -61,54 +61,17 @@ func planTab(t layoutTab, env restoreEnv) restoreTab {
 		if bin == "" {
 			bin = "agy"
 		}
-		w := agyWorkspaceScript(cwd, t.Session, env.Self, bin, false)
+		w := agyWorkspaceLaunch(cwd, t.Session, env.Self, bin, false)
 		return restoreTab{Label: tildify(cwd, env.Home) + " · " + shortID(t.Session), Agent: w.Agent, Tail: w.Tail, Shell: w.Shell}
 	}
 	return restoreTab{Label: tildify(cwd, env.Home) + " · shell", Shell: "cd " + shQuote(cwd)}
-}
-
-// restoreWindowScript opens one window holding every tab that isn't skipped, in
-// order, and returns the new window's id (so restore can tell it apart from the
-// windows it offers to close). A workspace tab gets splitScript's layout: B to
-// the right of A at full height, C under A.
-func restoreWindowScript(sh string, tabs []restoreTab) string {
-	cmd := func(s string) string { return asEscape(paneCommand(sh, s)) }
-	var b strings.Builder
-	first := true
-	for _, t := range tabs {
-		if t.Skip != "" {
-			continue
-		}
-		a := t.Agent
-		if a == "" {
-			a = t.Shell
-		}
-		if first {
-			b.WriteString("\tset w to (create window with default profile command \"" + cmd(a) + "\")\n")
-			b.WriteString("\tset a to current session of w\n")
-			first = false
-		} else {
-			b.WriteString("\ttell w to set nt to (create tab with default profile command \"" + cmd(a) + "\")\n")
-			b.WriteString("\tset a to current session of nt\n")
-		}
-		if t.Agent != "" {
-			b.WriteString("\ttell a\n")
-			b.WriteString("\t\tsplit vertically with default profile command \"" + cmd(t.Tail) + "\"\n")
-			b.WriteString("\t\tsplit horizontally with default profile command \"" + cmd(t.Shell) + "\"\n")
-			b.WriteString("\tend tell\n")
-		}
-	}
-	if first {
-		return ""
-	}
-	return "tell application \"iTerm2\"\n" + b.String() + "\treturn id of w\nend tell"
 }
 
 // idleWindows are the windows restore may offer to close: every pane is an idle
 // shell. ownTTY is the pane running restore; its entire-tail doesn't make the
 // window busy, and its window comes last so closing it (and us) happens after
 // the others.
-func idleWindows(panes []itermPane, byTTY map[string][]psProc, ownTTY string) []int {
+func idleWindows(panes []termPane, byTTY map[string][]psProc, ownTTY string) []int {
 	busy := map[int]bool{}
 	var order []int
 	seen := map[int]bool{}
@@ -140,19 +103,8 @@ func idleWindows(panes []itermPane, byTTY map[string][]psProc, ownTTY string) []
 	return out
 }
 
-func closeWindowsScript(ids []int) string {
-	var b strings.Builder
-	b.WriteString("tell application \"iTerm2\"\n")
-	for _, id := range ids {
-		fmt.Fprintf(&b, "\tclose (windows whose id is %d)\n", id)
-	}
-	b.WriteString("end tell")
-	return b.String()
-}
-
 var (
-	restoreOsa     = osaOut
-	restorePS      = func() (string, error) { return layoutPS() }
+	restorePS = func() (string, error) { return layoutPS() }
 	// restoreRunning is every session an agent is running right now. Claude's
 	// own registry (live.go) is exact, pid → session id; runningAgentPanes
 	// guesses from cwd and misses a session that moved into a worktree, so it
@@ -252,10 +204,10 @@ func runRestore(args []string, cfg Config, home string, in io.Reader, out io.Wri
 	// closing. A dry run lists nothing and opens nothing.
 	// Which sessions already have an agent is read even on a dry run (ps and
 	// lsof only), so the preview skips what a real run would skip.
-	before := ""
+	var before []termPane
 	running := restoreRunning(home)
 	if !dry {
-		before, _ = restoreOsa(layoutListScript())
+		before, _ = terminal.ListPanes()
 	}
 	env := restoreEnv{
 		Home: home, Self: selfPath(),
@@ -267,16 +219,15 @@ func runRestore(args []string, cfg Config, home string, in io.Reader, out io.Wri
 		DirExists: isDir,
 		Running:   func(key string) bool { return running[key] },
 	}
-	sh := paneShell()
 	seen := map[string]bool{}
 	opened := 0
 	for wi, w := range windows {
 		tabs := planTabs(w.Tabs, env, seen)
 		fmt.Fprintf(out, "window %d of %d\n", wi+1, len(windows))
-		script := restoreWindowScript(sh, tabs)
 		var err error
-		if script != "" && !dry {
-			if _, err = restoreOsa(script); err == nil {
+		if !dry {
+			var ok bool
+			if ok, err = terminal.RestoreWindow(tabs); ok {
 				opened++
 			}
 		}
@@ -310,15 +261,14 @@ func runRestore(args []string, cfg Config, home string, in io.Reader, out io.Wri
 	if err != nil {
 		return nil
 	}
-	idle := idleWindows(parseItermPanes(before), procsByTTY(parsePSProcs(psOut)), restoreOwnTTY())
+	idle := idleWindows(before, procsByTTY(parsePSProcs(psOut)), restoreOwnTTY())
 	if len(idle) == 0 {
 		return nil
 	}
 	fmt.Fprintf(out, "close the restored windows (%d)? y/N ", len(idle))
 	line, _ := r.ReadString('\n')
 	if strings.EqualFold(strings.TrimSpace(line), "y") {
-		_, err := restoreOsa(closeWindowsScript(idle))
-		return err
+		return terminal.CloseWindows(idle)
 	}
 	return nil
 }

@@ -15,9 +15,8 @@ import (
 
 // Seams: tests must never run osascript or replace the process.
 var (
-	threadsOsa = osaRun
-	// threadsItermOK reports whether iTerm is there to take a new tab.
-	threadsItermOK = itermAvailable
+	// threadsItermOK reports whether the terminal is there to take a new tab.
+	threadsItermOK = terminal.Available
 )
 
 // threadLaunchEnv supplies what needs IO to build a launch: the account and
@@ -42,7 +41,7 @@ func threadLaunchWith(t thread, f threadFacts, self, claudeBin string, newID fun
 		return workspaceLaunch{}, threadSessionRef{}, "no working directory recorded"
 	}
 	bin := paneBin(claudeBin)
-	w := newWorkspaceScript(cwd, self, id, bin, acct, tap, true, threadReassessPrompt(t))
+	w := newWorkspaceLaunch(cwd, self, id, bin, acct, tap, true, threadReassessPrompt(t))
 	if !pinsSessionID(bin) {
 		// A wrapper drops --session-id, so the id we minted is not the real one.
 		return w, threadSessionRef{}, ""
@@ -114,16 +113,16 @@ func threadResumeWith(t thread, f threadFacts, self, claudeBin string, env threa
 		if err != nil {
 			bin = "amp"
 		}
-		return ampWorkspaceScript(cwd, newest.ID, self, bin, true), newest, ""
+		return ampWorkspaceLaunch(cwd, newest.ID, self, bin, true), newest, ""
 	}
 	if newest.Agent == "agy" {
 		bin, err := exec.LookPath("agy")
 		if err != nil {
 			bin = "agy"
 		}
-		return agyWorkspaceScript(cwd, newest.ID, self, bin, true), newest, ""
+		return agyWorkspaceLaunch(cwd, newest.ID, self, bin, true), newest, ""
 	}
-	return workspaceScript(cwd, newest.ID, self, paneBin(claudeBin), acct, tap), newest, ""
+	return resumeWorkspaceLaunch(cwd, newest.ID, self, paneBin(claudeBin), acct, tap), newest, ""
 }
 
 // threadKnowledge reads a thread's knowledge.md, live or closed.
@@ -326,7 +325,7 @@ func openThreadWith(root, home string, t thread, resume bool, live []liveSession
 	}
 	name := threadDisplayName(t)
 	tab := restoreTab{Label: name, Agent: w.Agent, Tail: w.Tail, Shell: w.Shell}
-	if err := threadsOsa(openTabScript(paneShell(), tab)); err != nil {
+	if err := terminal.OpenTabs([]restoreTab{tab}, true); err != nil {
 		return "could not open the tab: " + err.Error()
 	}
 	note := "opened " + name + " in a new tab"
@@ -410,7 +409,7 @@ func planOpenAll(ts []thread, live []liveSession, self, bin string, env threadLa
 			skipped = append(skipped, name+" (no working directory recorded)")
 			continue
 		}
-		w := newWorkspaceScript(cwd, self, id, bin, acct, tap, false, threadReassessPrompt(t))
+		w := newWorkspaceLaunch(cwd, self, id, bin, acct, tap, false, threadReassessPrompt(t))
 		p := openAllPick{Slug: slug, Tab: restoreTab{Label: name, Agent: w.Agent, Tail: w.Tail, Shell: w.Shell}}
 		if pinsSessionID(bin) {
 			p.Ref = threadSessionRef{Agent: "claude", ID: id}
@@ -418,31 +417,6 @@ func planOpenAll(ts []thread, live []liveSession, self, bin string, env threadLa
 		picks = append(picks, p)
 	}
 	return picks, skipped
-}
-
-// openAllScript adds one tab per pick to the CURRENT window, each with
-// splitScript's layout (B right of A at full height, C under A), then selects
-// the tab the triage screen runs in again, so the note it prints is in view.
-func openAllScript(sh string, tabs []restoreTab) string {
-	cmd := func(s string) string { return asEscape(paneCommand(sh, s)) }
-	var b strings.Builder
-	b.WriteString("tell application \"iTerm2\"\n\tset w to current window\n\tset home to current tab of w\n")
-	for _, t := range tabs {
-		b.WriteString("\ttell w to set nt to (create tab with default profile command \"" + cmd(t.Agent) + "\")\n")
-		b.WriteString("\ttell current session of nt\n")
-		b.WriteString("\t\tsplit vertically with default profile command \"" + cmd(t.Tail) + "\"\n")
-		b.WriteString("\t\tsplit horizontally with default profile command \"" + cmd(t.Shell) + "\"\n")
-		b.WriteString("\tend tell\n")
-	}
-	b.WriteString("\tselect home\nend tell")
-	return b.String()
-}
-
-// openTabScript adds one tab to the CURRENT window with splitScript's layout
-// and leaves it selected, so ⏎ lands you in the thread you opened. The triage
-// screen keeps running in the tab it was in.
-func openTabScript(sh string, tab restoreTab) string {
-	return strings.Replace(openAllScript(sh, []restoreTab{tab}), "\tselect home\n", "\tselect nt\n", 1)
 }
 
 // openAllWith opens picks as new tabs of the current window and records each
@@ -454,7 +428,7 @@ func openAllWith(root string, picks []openAllPick, skipped []string) string {
 		for _, p := range picks {
 			tabs = append(tabs, p.Tab)
 		}
-		if err := threadsOsa(openAllScript(paneShell(), tabs)); err != nil {
+		if err := terminal.OpenTabs(tabs, false); err != nil {
 			return "could not open the tabs: " + err.Error()
 		}
 		var failed []string
@@ -482,7 +456,7 @@ func openAllWith(root string, picks []openAllPick, skipped []string) string {
 // openAllThreads opens every thread named in slugs, each in a new tab of the
 // current window; the triage screen stays put.
 func openAllThreads(cfg Config, home, root string, ui threadsUI, slugs []string) string {
-	if !itermAvailable() {
+	if !terminal.Available() {
 		return "open all needs iTerm"
 	}
 	want := map[string]bool{}

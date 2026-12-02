@@ -12,7 +12,7 @@ import (
 func TestParseItermPanes(t *testing.T) {
 	out := "155\t1\tAAA\t/dev/ttys003\n155\t1\tBBB\t/dev/ttys004\n155\t2\tCCC\t\nbad line\n"
 	got := parseItermPanes(out)
-	want := []itermPane{
+	want := []termPane{
 		{Window: 155, Tab: 1, UUID: "AAA", TTY: "ttys003"},
 		{Window: 155, Tab: 1, UUID: "BBB", TTY: "ttys004"},
 		{Window: 155, Tab: 2, UUID: "CCC", TTY: ""},
@@ -69,7 +69,7 @@ func TestPaneShellPID(t *testing.T) {
 }
 
 func TestBuildLayout(t *testing.T) {
-	panes := []itermPane{
+	panes := []termPane{
 		{Window: 155, Tab: 1, UUID: "A1", TTY: "ttys001"},
 		{Window: 155, Tab: 1, UUID: "B1", TTY: "ttys002"},
 		{Window: 155, Tab: 1, UUID: "C1", TTY: "ttys003"},

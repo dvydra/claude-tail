@@ -115,15 +115,15 @@ func TestThreadLaunchFreshPrompt(t *testing.T) {
 
 func TestNewWorkspaceScriptEmptyPromptUnchanged(t *testing.T) {
 	id := "11111111-2222-4333-8444-555555555555"
-	w := newWorkspaceScript("/work/proj", "/bin/et", id, "claude", "", "", true, "")
+	w := newWorkspaceLaunch("/work/proj", "/bin/et", id, "claude", "", "", true, "")
 	if w.Agent != "cd '/work/proj' && 'claude' --session-id '"+id+"'" {
 		t.Fatalf("agent: %s", w.Agent)
 	}
-	p := newWorkspaceScript("/work/proj", "/bin/et", id, "claude", "", "", true, "hi there")
+	p := newWorkspaceLaunch("/work/proj", "/bin/et", id, "claude", "", "", true, "hi there")
 	if p.Agent != w.Agent+" 'hi there'" {
 		t.Fatalf("agent: %s", p.Agent)
 	}
-	h := newWorkspaceScript("/work/proj", "/bin/et", id, "happy", "", "", true, "x")
+	h := newWorkspaceLaunch("/work/proj", "/bin/et", id, "happy", "", "", true, "x")
 	if !strings.HasSuffix(h.Agent, " 'x'") || strings.Contains(h.Agent, "--session-id") {
 		t.Fatalf("agent: %s", h.Agent)
 	}
@@ -135,7 +135,7 @@ func TestNewWorkspaceScriptEmptyPromptUnchanged(t *testing.T) {
 // after the fix.
 func TestNewWorkspaceScriptPromptHasNoNestedQuotes(t *testing.T) {
 	id := "11111111-2222-4333-8444-555555555555"
-	w := newWorkspaceScript("/work/proj", "/bin/et", id, "claude", "", "", false, `We're on Dan's \thread`)
+	w := newWorkspaceLaunch("/work/proj", "/bin/et", id, "claude", "", "", false, `We're on Dan's \thread`)
 	if !strings.HasSuffix(w.Agent, ` 'We’re on Dan’s /thread'`) {
 		t.Fatalf("agent: %s", w.Agent)
 	}

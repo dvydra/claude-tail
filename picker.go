@@ -136,7 +136,7 @@ func resolveTreeChoice(home, claudeBin string, c treeChoice) (string, bool) {
 		}
 		os.Exit(0)
 	case treeNewWorkspace:
-		if itermAvailable() {
+		if terminal.Available() {
 			if c.Agent == AgentAmp {
 				if err := launchNewAmpWorkspace(c.Cwd); err != nil {
 					fmt.Fprintln(os.Stderr, "entire-tail: "+err.Error())
@@ -166,7 +166,7 @@ func resolveTreeChoice(home, claudeBin string, c treeChoice) (string, bool) {
 		os.Exit(0)
 	case treeChosen, treeWorkspace:
 		if c.Agent == AgentAmp {
-			if c.Result == treeWorkspace && c.Cwd != "" && isDir(c.Cwd) && itermAvailable() && itermSinglePane() {
+			if c.Result == treeWorkspace && c.Cwd != "" && isDir(c.Cwd) && terminal.Available() && terminal.SinglePane() {
 				if err := launchAmpWorkspace(c.Cwd, c.ID); err != nil {
 					fmt.Fprintln(os.Stderr, "entire-tail: "+err.Error())
 				}
@@ -175,7 +175,7 @@ func resolveTreeChoice(home, claudeBin string, c treeChoice) (string, bool) {
 			return c.ID, true
 		}
 		if c.Agent == AgentCodex {
-			if c.Result == treeWorkspace && c.Cwd != "" && isDir(c.Cwd) && itermAvailable() && itermSinglePane() {
+			if c.Result == treeWorkspace && c.Cwd != "" && isDir(c.Cwd) && terminal.Available() && terminal.SinglePane() {
 				if err := launchCodexWorkspace(c.Cwd, c.ID, c.Path); err != nil {
 					fmt.Fprintln(os.Stderr, "entire-tail: "+err.Error())
 					return c.Path, true
@@ -185,7 +185,7 @@ func resolveTreeChoice(home, claudeBin string, c treeChoice) (string, bool) {
 			return c.Path, true
 		}
 		if c.Agent == AgentAgy {
-			if c.Result == treeWorkspace && c.Cwd != "" && isDir(c.Cwd) && itermAvailable() && itermSinglePane() && validSessionID(c.ID) {
+			if c.Result == treeWorkspace && c.Cwd != "" && isDir(c.Cwd) && terminal.Available() && terminal.SinglePane() && validSessionID(c.ID) {
 				if err := launchAgyWorkspace(c.Cwd, c.ID); err != nil {
 					fmt.Fprintln(os.Stderr, "entire-tail: "+err.Error())
 					return c.Path, true
@@ -203,7 +203,7 @@ func resolveTreeChoice(home, claudeBin string, c treeChoice) (string, bool) {
 			fmt.Fprintln(os.Stderr, "entire-tail: session "+shortID(c.ID)+" isn't on this machine and its repo isn't checked out here — nothing to tail.")
 			os.Exit(0)
 		}
-		if c.Result == treeWorkspace && itermAvailable() && itermSinglePane() && validSessionID(c.ID) {
+		if c.Result == treeWorkspace && terminal.Available() && terminal.SinglePane() && validSessionID(c.ID) {
 			prof := profileByName(home, c.Account)
 			warnMissingToken(prof)
 			if err := launchWorkspace(workspaceCwd(c.Path), c.ID, claudeBin, prof); err != nil {

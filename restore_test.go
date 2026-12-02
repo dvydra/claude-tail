@@ -87,7 +87,7 @@ func TestRestoreWindowScript(t *testing.T) {
 }
 
 func TestIdleWindows(t *testing.T) {
-	panes := []itermPane{
+	panes := []termPane{
 		{Window: 1, Tab: 1, UUID: "a", TTY: "ttys001"},
 		{Window: 1, Tab: 1, UUID: "b", TTY: "ttys002"},
 		{Window: 2, Tab: 1, UUID: "c", TTY: "ttys003"},
@@ -128,8 +128,10 @@ func seedPreviousBoot(t *testing.T, home string, tabs []layoutTab) string {
 func stubRestoreIO(t *testing.T) *[]string {
 	t.Helper()
 	var scripts []string
-	o1, o2, o3, o4, o5 := restoreOsa, restorePS, restoreOwnTTY, layoutBoot, restoreRunning
-	t.Cleanup(func() { restoreOsa, restorePS, restoreOwnTTY, layoutBoot, restoreRunning = o1, o2, o3, o4, o5 })
+	o1, o2, o3, o4, o5, o6 := restoreOsa, restorePS, restoreOwnTTY, layoutBoot, restoreRunning, layoutOsa
+	t.Cleanup(func() {
+		restoreOsa, restorePS, restoreOwnTTY, layoutBoot, restoreRunning, layoutOsa = o1, o2, o3, o4, o5, o6
+	})
 	restoreRunning = func(string) map[string]bool { return map[string]bool{} }
 	restoreOsa = func(s string) (string, error) {
 		scripts = append(scripts, s)
@@ -141,6 +143,7 @@ func stubRestoreIO(t *testing.T) *[]string {
 		}
 		return "", nil
 	}
+	layoutOsa = func(s string) (string, error) { return restoreOsa(s) }
 	restorePS = func() (string, error) { return "  1 ttys009 -zsh\n  2 ttys010 -zsh\n  3 ttys010 claude\n", nil }
 	restoreOwnTTY = func() string { return "ttys009" }
 	layoutBoot = func() int64 { return 200 }

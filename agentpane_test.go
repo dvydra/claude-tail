@@ -10,9 +10,9 @@ func TestTabAgentPane(t *testing.T) {
 	// sessionOf stands in for resolveClaudeSession: which transcript each
 	// running claude is writing.
 	procs := []claudeProc{
-		{pid: 1, itermID: "w0t1p0:UUID-A"},
-		{pid: 2, itermID: "w0t1p1:UUID-B"},
-		{pid: 3, itermID: "w0t9p0:UUID-FAR"},
+		{pid: 1, paneRef: "w0t1p0:UUID-A"},
+		{pid: 2, paneRef: "w0t1p1:UUID-B"},
+		{pid: 3, paneRef: "w0t9p0:UUID-FAR"},
 	}
 	sessionOf := func(p claudeProc) string {
 		switch p.pid {
@@ -55,8 +55,8 @@ func TestTabAgentPane(t *testing.T) {
 
 func TestTabAgentPaneAcceptsAmpThreadID(t *testing.T) {
 	procs := []claudeProc{
-		{pid: 1, itermID: "w0t1p0:UUID-A"},
-		{pid: 2, itermID: "w0t1p1:UUID-B"},
+		{pid: 1, paneRef: "w0t1p0:UUID-A"},
+		{pid: 2, paneRef: "w0t1p1:UUID-B"},
 	}
 	sessionOf := func(p claudeProc) string {
 		if p.pid == 2 {

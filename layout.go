@@ -17,11 +17,6 @@ import (
 // survives. The snapshot records what does matter, per window and tab in order:
 // which agent session the tab was running, and where.
 
-type itermPane struct {
-	Window, Tab int
-	UUID, TTY   string // TTY is the bare name ("ttys003"), "" when iTerm reports none
-}
-
 type psProc struct {
 	PID       int
 	TTY, Comm string
@@ -43,45 +38,6 @@ type layoutTab struct {
 	Session string   `json:"session,omitempty"`
 	Cwd     string   `json:"cwd,omitempty"`
 	Panes   []string `json:"panes"`
-}
-
-// layoutListScript lists every pane as "window<TAB>tab<TAB>uuid<TAB>tty". The
-// running check comes first because `tell application "iTerm2"` LAUNCHES iTerm,
-// and a snapshot must never do that. `character id 9` rather than `tab`: inside
-// the iTerm tell block `tab` is iTerm's tab class, not the tab character.
-func layoutListScript() string {
-	return `if application "iTerm2" is not running then return ""
-tell application "iTerm2"
-	set sep to character id 9
-	set out to ""
-	repeat with w in windows
-		set ti to 0
-		repeat with t in tabs of w
-			set ti to ti + 1
-			repeat with s in sessions of t
-				set out to out & (id of w) & sep & ti & sep & (unique id of s) & sep & (tty of s) & linefeed
-			end repeat
-		end repeat
-	end repeat
-	return out
-end tell`
-}
-
-func parseItermPanes(out string) []itermPane {
-	var panes []itermPane
-	for _, line := range strings.Split(out, "\n") {
-		f := strings.Split(line, "\t")
-		if len(f) != 4 {
-			continue
-		}
-		w, err1 := strconv.Atoi(strings.TrimSpace(f[0]))
-		t, err2 := strconv.Atoi(strings.TrimSpace(f[1]))
-		if err1 != nil || err2 != nil || f[2] == "" {
-			continue
-		}
-		panes = append(panes, itermPane{Window: w, Tab: t, UUID: f[2], TTY: strings.TrimPrefix(strings.TrimSpace(f[3]), "/dev/")})
-	}
-	return panes
 }
 
 // parsePSProcs reads `ps -A -o pid=,tty=,comm=`. comm is the rest of the line,
@@ -162,7 +118,7 @@ func splitSessionKey(key string) (Agent, string) {
 // buildLayout groups panes into windows and tabs, keeping iTerm's order. A tab's
 // session comes from its agent pane (agents: uuid → paneSessionKey), else from a
 // tail pane's pane-link registration. A tab's cwd is the first pane cwd known.
-func buildLayout(panes []itermPane, byTTY map[string][]psProc, cwds map[string]string, agents map[string]string, registry map[string]paneEntry) []layoutWindow {
+func buildLayout(panes []termPane, byTTY map[string][]psProc, cwds map[string]string, agents map[string]string, registry map[string]paneEntry) []layoutWindow {
 	var windows []layoutWindow
 	widx := map[int]int{}
 	type tabKey struct{ w, t int }

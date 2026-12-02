@@ -147,8 +147,8 @@ func TestServeNewSession(t *testing.T) {
 			t.Errorf("missing %q in\n%s", want, sc)
 		}
 	}
-	if got := readPhoneWindow(s.home); got != 42 {
-		t.Errorf("phone window = %d, want 42", got)
+	if got := readPhoneWindow(s.home); got != "42" {
+		t.Errorf("phone window = %q, want 42", got)
 	}
 	// The next launch reuses that window.
 	post(t, ts.URL+"/v1/sessions", `{"folder":"`+dir+`"}`)
@@ -234,8 +234,12 @@ func TestPhoneWindowFileSurvivesBadContent(t *testing.T) {
 	home := t.TempDir()
 	os.MkdirAll(serveDir(home), 0o700)
 	os.WriteFile(filepath.Join(serveDir(home), "phone-window"), []byte("junk"), 0o600)
-	if readPhoneWindow(home) != 0 {
-		t.Error("junk window id should read as none")
+	scripts := stubOsa(t, "")
+	if _, err := terminal.OpenTabInWindow(readPhoneWindow(home), restoreTab{Agent: "a", Tail: "b", Shell: "c"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(*scripts) != 1 || strings.Contains((*scripts)[0], "window id") {
+		t.Errorf("junk window id should read as none:\n%v", *scripts)
 	}
 	_ = bytes.MinRead
 }

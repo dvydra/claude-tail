@@ -3,7 +3,6 @@ package main
 import (
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -27,21 +26,6 @@ import (
 // never grabbed. If the pane's claude *was* launched with --session-id/--resume,
 // argv gives the id exactly; otherwise we fall to the actively-written .jsonl in
 // its cwd's project dir. Everything self-disables off iTerm (no ITERM_SESSION_ID).
-
-// itermSessionRe pulls the window+tab prefix out of an ITERM_SESSION_ID value
-// ("w<win>t<tab>p<pane>:UUID"). Two panes share a tab iff their wNtN prefixes
-// match; the pane number and the UUID are dropped.
-var itermSessionRe = regexp.MustCompile(`^(w\d+t\d+)p\d+`)
-
-// itermTab returns the "wNtN" window+tab prefix of an ITERM_SESSION_ID, or "" if
-// it isn't shaped like one.
-func itermTab(sessionID string) string {
-	m := itermSessionRe.FindStringSubmatch(sessionID)
-	if m == nil {
-		return ""
-	}
-	return m[1]
-}
 
 // parsePsEnv extracts KEY's value from a `ps eww -o command=` line, whose env is
 // appended to the argv as space-separated KEY=VALUE tokens. Values with embedded
@@ -82,7 +66,7 @@ func scrapeSessionIDArg(argv string) string {
 // under (empty when not in iTerm / unreadable).
 type claudeProc struct {
 	pid     int
-	itermID string
+	paneRef string
 }
 
 // siblingPIDs returns the pids of procs sharing ownTab (same iTerm window+tab as
@@ -93,7 +77,7 @@ func siblingPIDs(ownTab string, procs []claudeProc) []int {
 	}
 	var out []int
 	for _, p := range procs {
-		if itermTab(p.itermID) == ownTab {
+		if terminal.TabOf(p.paneRef) == ownTab {
 			out = append(out, p.pid)
 		}
 	}
@@ -161,7 +145,7 @@ func claudeProcs() []claudeProc {
 	}
 	var procs []claudeProc
 	for _, pid := range parsePIDs(out) {
-		procs = append(procs, claudeProc{pid: pid, itermID: psItermID(pid)})
+		procs = append(procs, claudeProc{pid: pid, paneRef: psPaneRef(pid)})
 	}
 	return procs
 }
@@ -173,19 +157,20 @@ func ampProcs() []claudeProc {
 	}
 	var procs []claudeProc
 	for _, pid := range parsePIDs(out) {
-		procs = append(procs, claudeProc{pid: pid, itermID: psItermID(pid)})
+		procs = append(procs, claudeProc{pid: pid, paneRef: psPaneRef(pid)})
 	}
 	return procs
 }
 
-// psItermID reads pid's ITERM_SESSION_ID from its environment via `ps eww`
-// (works for the caller's own processes on macOS). "" if unreadable/absent.
-func psItermID(pid int) string {
+// psPaneRef reads pid's pane ref (the terminal's EnvKey) from its environment
+// via `ps eww` (works for the caller's own processes on macOS). "" if
+// unreadable/absent.
+func psPaneRef(pid int) string {
 	out, err := exec.Command("ps", "eww", "-p", strconv.Itoa(pid), "-o", "command=").Output()
 	if err != nil {
 		return ""
 	}
-	return parsePsEnv(out, "ITERM_SESSION_ID")
+	return parsePsEnv(out, terminal.EnvKey())
 }
 
 // psCommand returns pid's full argv (`ps -o command=`), trimmed.
@@ -210,7 +195,7 @@ func lsofCwd(pid int) string {
 // paneClaudePIDs returns the `claude`s sharing our iTerm tab, i.e. the agents
 // in the other panes of this split. Nil off iTerm, or with pgrep/lsof absent.
 func paneClaudePIDs(getenv func(string) string) []int {
-	ownTab := itermTab(getenv("ITERM_SESSION_ID"))
+	ownTab := ownTabID(getenv)
 	if ownTab == "" || !pickerToolsAvailable() {
 		return nil
 	}
@@ -218,7 +203,7 @@ func paneClaudePIDs(getenv func(string) string) []int {
 }
 
 func paneAgentPIDs(getenv func(string) string) []int {
-	ownTab := itermTab(getenv("ITERM_SESSION_ID"))
+	ownTab := ownTabID(getenv)
 	if ownTab == "" || !pickerToolsAvailable() {
 		return nil
 	}

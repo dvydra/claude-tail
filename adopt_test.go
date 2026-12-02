@@ -60,10 +60,10 @@ func TestScrapeSessionIDArg(t *testing.T) {
 
 func TestSiblingPIDs(t *testing.T) {
 	procs := []claudeProc{
-		{pid: 100, itermID: "w0t3p0:AAA"}, // our tab
-		{pid: 200, itermID: "w0t3p1:BBB"}, // our tab, different pane → sibling
-		{pid: 300, itermID: "w0t9p0:CCC"}, // different tab
-		{pid: 400, itermID: ""},           // not in iTerm
+		{pid: 100, paneRef: "w0t3p0:AAA"}, // our tab
+		{pid: 200, paneRef: "w0t3p1:BBB"}, // our tab, different pane → sibling
+		{pid: 300, paneRef: "w0t9p0:CCC"}, // different tab
+		{pid: 400, paneRef: ""},           // not in iTerm
 	}
 	got := siblingPIDs("w0t3", procs)
 	if len(got) != 2 || got[0] != 100 || got[1] != 200 {

@@ -3,8 +3,6 @@ package main
 import (
 	"bytes"
 	"os"
-	"strconv"
-	"strings"
 	"unicode/utf8"
 )
 
@@ -57,53 +55,6 @@ func completeUTF8(b []byte) (send, rest []byte) {
 	return b, nil
 }
 
-// asKeysExpr is b as an AppleScript string expression: printable runs quoted,
-// control bytes (Esc, Backspace, Enter) as `character id N`, joined with &.
-func asKeysExpr(b []byte) string {
-	var parts []string
-	var run []byte
-	flush := func() {
-		if len(run) > 0 {
-			parts = append(parts, `"`+asEscape(string(run))+`"`)
-			run = nil
-		}
-	}
-	for _, c := range b {
-		if c < 0x20 || c == 0x7f {
-			flush()
-			parts = append(parts, "(character id "+strconv.Itoa(int(c))+")")
-			continue
-		}
-		run = append(run, c)
-	}
-	flush()
-	return "(" + strings.Join(parts, " & ") + ")"
-}
-
-// sendKeysScript types b into the pane with session id pane, as keystrokes
-// (newline NO: an Enter in b is the user's, not ours). Wrapped in try because
-// the pane may close while send mode is on.
-func sendKeysScript(pane string, b []byte) string {
-	var s strings.Builder
-	s.WriteString("tell application \"iTerm2\"\n")
-	s.WriteString("\trepeat with w in windows\n")
-	s.WriteString("\t\trepeat with t in tabs of w\n")
-	s.WriteString("\t\t\trepeat with s in sessions of t\n")
-	s.WriteString("\t\t\t\tif (id of s) is \"" + asEscape(pane) + "\" then\n")
-	s.WriteString("\t\t\t\t\ttry\n")
-	s.WriteString("\t\t\t\t\t\ttell s to write text " + asKeysExpr(b) + " newline NO\n")
-	s.WriteString("\t\t\t\t\tend try\n")
-	s.WriteString("\t\t\t\tend if\n")
-	s.WriteString("\t\t\tend repeat\n")
-	s.WriteString("\t\tend repeat\n")
-	s.WriteString("\tend repeat\n")
-	s.WriteString("end tell\n")
-	return s.String()
-}
-
-// sendRun is the osascript seam, so a test never types into a real pane.
-var sendRun = osaRun
-
 // startSender runs the batching sender for pane. send queues bytes; stop
 // flushes what's queued and waits, so the last keys land before the tail
 // takes the keyboard back.
@@ -130,7 +81,7 @@ func startSender(pane string) (send func([]byte), stop func()) {
 			var out []byte
 			out, buf = completeUTF8(buf)
 			if len(out) > 0 {
-				_ = sendRun(sendKeysScript(pane, out))
+				_ = terminal.SendKeys(pane, out)
 			}
 			buf = append([]byte(nil), buf...)
 		}

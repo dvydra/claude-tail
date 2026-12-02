@@ -83,7 +83,7 @@ func (w workspaceLaunch) lines() string { return w.Agent + "\n" + w.Tail + "\n" 
 
 func TestWorkspaceScript(t *testing.T) {
 	t.Setenv("SHELL", "/bin/zsh")
-	w := workspaceScript("/work/proj", "abc-123", "/usr/local/bin/entire-tail", "claude", "", "")
+	w := resumeWorkspaceLaunch("/work/proj", "abc-123", "/usr/local/bin/entire-tail", "claude", "", "")
 	if w.Agent != "cd '/work/proj' && 'claude' --resume 'abc-123'" { // A resumes the picked session
 		t.Errorf("agent = %q", w.Agent)
 	}
@@ -103,27 +103,27 @@ func TestWorkspaceScript(t *testing.T) {
 		"select a",
 	}
 	for _, c := range checks {
-		if !strings.Contains(w.Script, c) {
-			t.Errorf("workspace script missing %q:\n%s", c, w.Script)
+		if !strings.Contains(scriptOf(w), c) {
+			t.Errorf("workspace script missing %q:\n%s", c, scriptOf(w))
 		}
 	}
 	// The single-pane check lives in Go (itermSinglePane); the script itself
 	// always reuses the current window and never creates one.
-	if strings.Contains(w.Script, "create window") {
+	if strings.Contains(scriptOf(w), "create window") {
 		t.Error("workspace script should reuse the current window, not create one")
 	}
 }
 
 func TestAmpWorkspaceScripts(t *testing.T) {
 	t.Setenv("SHELL", "/bin/zsh")
-	resume := ampWorkspaceScript("/work/proj", "T-123", "/usr/local/bin/entire-tail", "/usr/local/bin/amp", true)
+	resume := ampWorkspaceLaunch("/work/proj", "T-123", "/usr/local/bin/entire-tail", "/usr/local/bin/amp", true)
 	if resume.Agent != "cd '/work/proj' && '/usr/local/bin/amp' threads continue 'T-123'" {
 		t.Fatalf("resume agent = %q", resume.Agent)
 	}
 	if resume.Tail != "cd '/work/proj' && '/usr/local/bin/entire-tail' --agent amp --follow-session 'T-123'" {
 		t.Fatalf("resume tail = %q", resume.Tail)
 	}
-	fresh := ampWorkspaceScript("/work/proj", "", "/usr/local/bin/entire-tail", "/usr/local/bin/amp", false)
+	fresh := ampWorkspaceLaunch("/work/proj", "", "/usr/local/bin/entire-tail", "/usr/local/bin/amp", false)
 	if fresh.Agent != "cd '/work/proj' && '/usr/local/bin/amp'" || !strings.Contains(fresh.Tail, "--agent amp --wait-new") {
 		t.Fatalf("fresh = %+v", fresh)
 	}
@@ -131,14 +131,14 @@ func TestAmpWorkspaceScripts(t *testing.T) {
 
 func TestCodexWorkspaceScript(t *testing.T) {
 	t.Setenv("SHELL", "/bin/zsh")
-	w := codexWorkspaceScript("/work/proj", "", "", "/usr/local/bin/entire-tail", "/usr/local/bin/codex", true)
+	w := codexWorkspaceLaunch("/work/proj", "", "", "/usr/local/bin/entire-tail", "/usr/local/bin/codex", true)
 	if w.Agent != "cd '/work/proj' && '/usr/local/bin/codex'" {
 		t.Fatalf("agent = %q", w.Agent)
 	}
 	if w.Tail != "cd '/work/proj' && '/usr/local/bin/entire-tail' --agent codex --wait-new" {
 		t.Fatalf("tail = %q", w.Tail)
 	}
-	r := codexWorkspaceScript("/work/proj", "01a1-id", "/h/.codex/sessions/r.jsonl", "/usr/local/bin/entire-tail", "/usr/local/bin/codex", true)
+	r := codexWorkspaceLaunch("/work/proj", "01a1-id", "/h/.codex/sessions/r.jsonl", "/usr/local/bin/entire-tail", "/usr/local/bin/codex", true)
 	if r.Agent != "cd '/work/proj' && '/usr/local/bin/codex' resume '01a1-id'" {
 		t.Fatalf("resume agent = %q", r.Agent)
 	}
@@ -155,25 +155,25 @@ func TestWorkspaceScriptsNeverTypeIntoAPane(t *testing.T) {
 	t.Setenv("SHELL", "/bin/zsh")
 	id := "11111111-2222-4333-8444-555555555555"
 	self := "/usr/local/bin/entire-tail"
-	resume := workspaceScript("/work/proj", id, self, "claude", "", "")
-	here := newWorkspaceScript("/work/proj", self, id, "claude", "", "", true, "")
-	away := newWorkspaceScript("/work/proj", self, id, "claude", "", "", false, "")
+	resume := resumeWorkspaceLaunch("/work/proj", id, self, "claude", "", "")
+	here := newWorkspaceLaunch("/work/proj", self, id, "claude", "", "", true, "")
+	away := newWorkspaceLaunch("/work/proj", self, id, "claude", "", "", false, "")
 	for name, w := range map[string]workspaceLaunch{"resume": resume, "fresh here": here, "fresh new window": away} {
-		if strings.Contains(w.Script, "write text") {
-			t.Errorf("%s: a pane is typed into:\n%s", name, w.Script)
+		if strings.Contains(scriptOf(w), "write text") {
+			t.Errorf("%s: a pane is typed into:\n%s", name, scriptOf(w))
 		}
 	}
 	for name, w := range map[string]workspaceLaunch{"resume": resume, "fresh here": here} {
-		if strings.Contains(w.Script, "--session-id") || strings.Contains(w.Script, "--resume") {
-			t.Errorf("%s: pane A runs here, so its command must not be in the script:\n%s", name, w.Script)
+		if strings.Contains(scriptOf(w), "--session-id") || strings.Contains(scriptOf(w), "--resume") {
+			t.Errorf("%s: pane A runs here, so its command must not be in the script:\n%s", name, scriptOf(w))
 		}
 	}
 	if away.InPlace {
 		t.Error("a new window's agent is started by iTerm, not exec'd here")
 	}
 	want := `create window with default profile command "` + asEscape(paneCommand("/bin/zsh", away.Agent)) + `"`
-	if !strings.Contains(away.Script, want) {
-		t.Errorf("new window must be started with the agent:\n%s", away.Script)
+	if !strings.Contains(scriptOf(away), want) {
+		t.Errorf("new window must be started with the agent:\n%s", scriptOf(away))
 	}
 }
 
@@ -249,7 +249,7 @@ func TestResumeCommand(t *testing.T) {
 }
 
 func TestNewWorkspaceScriptPinsSessionID(t *testing.T) {
-	s := newWorkspaceScript("/work/proj", "/usr/local/bin/entire-tail", "11111111-2222-4333-8444-555555555555", "claude", "", "", true, "").lines()
+	s := newWorkspaceLaunch("/work/proj", "/usr/local/bin/entire-tail", "11111111-2222-4333-8444-555555555555", "claude", "", "", true, "").lines()
 	checks := []string{
 		"'claude' --session-id '11111111-2222-4333-8444-555555555555'",                         // A pins the id
 		"'/usr/local/bin/entire-tail' --follow-session '11111111-2222-4333-8444-555555555555'", // B follows that exact id
@@ -273,11 +273,11 @@ func TestWorkspaceScriptsHonorClaudeBin(t *testing.T) {
 	id := "11111111-2222-4333-8444-555555555555"
 	self := "/usr/local/bin/entire-tail"
 
-	resume := workspaceScript("/work/proj", id, self, "happy", "", "").lines()
+	resume := resumeWorkspaceLaunch("/work/proj", id, self, "happy", "", "").lines()
 	if !strings.Contains(resume, "cd '/work/proj' && 'happy' --resume '"+id+"'") {
 		t.Errorf("resume workspace should launch happy:\n%s", resume)
 	}
-	fresh := newWorkspaceScript("/work/proj", self, id, "happy", "", "", true, "").lines()
+	fresh := newWorkspaceLaunch("/work/proj", self, id, "happy", "", "", true, "").lines()
 	if !strings.Contains(fresh, "cd '/work/proj' && 'happy'") {
 		t.Errorf("fresh workspace should launch happy:\n%s", fresh)
 	}
@@ -290,7 +290,7 @@ func TestWorkspaceScriptsHonorClaudeBin(t *testing.T) {
 		}
 	}
 
-	spaced := workspaceScript("/work/proj", id, self, "/opt/my agents/happy", "", "").lines()
+	spaced := resumeWorkspaceLaunch("/work/proj", id, self, "/opt/my agents/happy", "", "").lines()
 	if !strings.Contains(spaced, `&& '/opt/my agents/happy' --resume '`+id+`'`) {
 		t.Errorf("a launcher path with spaces must stay quoted:\n%s", spaced)
 	}
@@ -306,7 +306,7 @@ func TestNewWorkspaceScriptPinsOnlyForClaude(t *testing.T) {
 	id := "11111111-2222-4333-8444-555555555555"
 	self := "/usr/local/bin/entire-tail"
 
-	happy := newWorkspaceScript("/work/proj", self, id, "happy", "", "", true, "").lines()
+	happy := newWorkspaceLaunch("/work/proj", self, id, "happy", "", "", true, "").lines()
 	if strings.Contains(happy, "--session-id") {
 		t.Errorf("happy drops --session-id, so the script must not pass it:\n%s", happy)
 	}
@@ -322,7 +322,7 @@ func TestNewWorkspaceScriptPinsOnlyForClaude(t *testing.T) {
 
 	// Plain claude keeps the pinned-id contract, by name or by absolute path.
 	for _, bin := range []string{"claude", "/opt/homebrew/bin/claude"} {
-		s := newWorkspaceScript("/work/proj", self, id, bin, "", "", true, "").lines()
+		s := newWorkspaceLaunch("/work/proj", self, id, bin, "", "", true, "").lines()
 		if !strings.Contains(s, shQuote(bin)+" --session-id '"+id+"'") {
 			t.Errorf("%s: fresh workspace must still pin the id:\n%s", bin, s)
 		}
@@ -358,8 +358,8 @@ func TestWorkspaceScriptsTapEnv(t *testing.T) {
 	}
 
 	for name, s := range map[string]string{
-		"resume": workspaceScript("/work/proj", id, self, "claude", "", prefix).lines(),
-		"fresh":  newWorkspaceScript("/work/proj", self, id, "claude", "", prefix, true, "").lines(),
+		"resume": resumeWorkspaceLaunch("/work/proj", id, self, "claude", "", prefix).lines(),
+		"fresh":  newWorkspaceLaunch("/work/proj", self, id, "claude", "", prefix, true, "").lines(),
 	} {
 		if !strings.Contains(s, "cd '/work/proj' && "+prefix+"'claude'") {
 			t.Errorf("%s: agent pane should carry the tap env:\n%s", name, s)
@@ -378,8 +378,8 @@ func TestWorkspaceScriptsTapEnv(t *testing.T) {
 
 	// Without a daemon, both scripts must match the pre-tap output exactly.
 	for name, pair := range map[string][2]string{
-		"resume": {workspaceScript("/work/proj", id, self, "claude", "", "").lines(), "cd '/work/proj' && 'claude' --resume '" + id + "'"},
-		"fresh":  {newWorkspaceScript("/work/proj", self, id, "claude", "", "", true, "").lines(), "cd '/work/proj' && 'claude' --session-id '" + id + "'"},
+		"resume": {resumeWorkspaceLaunch("/work/proj", id, self, "claude", "", "").lines(), "cd '/work/proj' && 'claude' --resume '" + id + "'"},
+		"fresh":  {newWorkspaceLaunch("/work/proj", self, id, "claude", "", "", true, "").lines(), "cd '/work/proj' && 'claude' --session-id '" + id + "'"},
 	} {
 		if !strings.Contains(pair[0], pair[1]) {
 			t.Errorf("%s: fail-open command changed:\n%s", name, pair[0])
@@ -401,3 +401,5 @@ func TestNewSessionIDIsV4UUID(t *testing.T) {
 		t.Fatal("newSessionID() returned the same id twice")
 	}
 }
+
+func scriptOf(w workspaceLaunch) string { return splitScript(w.Agent, w.Tail, w.Shell, w.InPlace) }

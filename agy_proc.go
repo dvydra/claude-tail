@@ -11,7 +11,7 @@ import (
 // agyProc describes one running `agy` CLI process and the conversation it owns.
 type agyProc struct {
 	PID       int
-	ItermID   string
+	PaneRef   string
 	SessionID string
 	Cwd       string
 }
@@ -107,7 +107,7 @@ func agyProcs() []claudeProc {
 	}
 	var procs []claudeProc
 	for _, pid := range parseAgyPS(out) {
-		procs = append(procs, claudeProc{pid: pid, itermID: psItermID(pid)})
+		procs = append(procs, claudeProc{pid: pid, paneRef: psPaneRef(pid)})
 	}
 	return procs
 }
@@ -149,7 +149,7 @@ func defaultAgyRunningProcs(home string) []agyProc {
 		sid, cwd := agySessionIDForPID(home, p.pid)
 		out = append(out, agyProc{
 			PID:       p.pid,
-			ItermID:   p.itermID,
+			PaneRef:   p.paneRef,
 			SessionID: sid,
 			Cwd:       cwd,
 		})

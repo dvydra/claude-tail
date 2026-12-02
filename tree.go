@@ -1234,7 +1234,7 @@ func runTreeTUI(home string, tree sessionTree, theme Theme) treeChoice {
 	defer io.WriteString(tty, "\x1b[?25h\x1b[?1049l")
 
 	ui := treeUI{Tree: tree, Theme: theme}
-	if itermAvailable() {
+	if terminal.Available() {
 		_, ui.RestoreTabs = pendingRestore(home)
 	}
 	ui.Rows = flattenRows(ui.Tree, "")

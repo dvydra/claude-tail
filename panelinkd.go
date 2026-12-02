@@ -2,9 +2,7 @@ package main
 
 import (
 	"bufio"
-	_ "embed"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -26,9 +24,6 @@ import (
 // left running on a machine that has stopped using it. That is the difference
 // from the tap, which has to outlive its sessions because they bake its URL in
 // at launch; a focus watcher is worthless without a tail on screen.
-
-//go:embed panelink.py
-var paneLinkPy string
 
 const (
 	paneLinkIdleExit     = 60 * time.Second // no live panes for this long → exit
@@ -70,7 +65,6 @@ func paneLinkVenvPython(home string) string {
 // network. Same rule as the tap's launchctl stubs: a test must not touch the
 // machine's real state.
 var (
-	paneLinkRun    = func(script string) error { return osaRun(script) }
 	paneLinkPipRun = func(python, dir string) error { return runPaneLinkPip(python, dir) }
 )
 
@@ -141,7 +135,7 @@ func runningAgentPanes(home string) map[string]string {
 	}
 	sessionOf := claudeSessionOf(home, psCommand)
 	for _, p := range claudeProcs() {
-		uuid := paneUUIDFromSessionID(p.itermID)
+		uuid := terminal.PaneOf(p.paneRef)
 		if uuid == "" {
 			continue
 		}
@@ -154,7 +148,7 @@ func runningAgentPanes(home string) map[string]string {
 		}
 	}
 	for _, p := range ampProcs() {
-		uuid := paneUUIDFromSessionID(p.itermID)
+		uuid := terminal.PaneOf(p.paneRef)
 		if uuid == "" {
 			continue
 		}
@@ -167,54 +161,13 @@ func runningAgentPanes(home string) map[string]string {
 		}
 	}
 	for _, p := range agyRunningProcs(home) {
-		uuid := paneUUIDFromSessionID(p.ItermID)
+		uuid := terminal.PaneOf(p.PaneRef)
 		if uuid == "" || p.SessionID == "" {
 			continue
 		}
 		out[uuid] = paneSessionKey(AgentAgy, p.SessionID)
 	}
 	return out
-}
-
-// osaOut runs an AppleScript and returns its output (osaRun discards it).
-func osaOut(script string) (string, error) {
-	r := osaExec(script)
-	if r.failed() {
-		return r.Stdout, errors.New(r.errorText())
-	}
-	return r.Stdout, nil
-}
-
-// paneWindows maps each of the given iTerm session ids to the id of the window
-// holding it. Ids not on screen are simply absent.
-var paneWindows = func(uuids []string) map[string]string {
-	quoted := make([]string, 0, len(uuids))
-	for _, u := range uuids {
-		quoted = append(quoted, `"`+asEscape(u)+`"`)
-	}
-	script := "tell application \"iTerm2\"\n" +
-		"\tset wantIDs to {" + strings.Join(quoted, ", ") + "}\n" +
-		"\tset out to \"\"\n" +
-		"\trepeat with w in windows\n" +
-		"\t\trepeat with t in tabs of w\n" +
-		"\t\t\trepeat with s in sessions of t\n" +
-		"\t\t\t\tif wantIDs contains (id of s) then set out to out & (id of s) & \" \" & (id of w as text) & linefeed\n" +
-		"\t\t\tend repeat\n" +
-		"\t\tend repeat\n" +
-		"\tend repeat\n" +
-		"\treturn out\n" +
-		"end tell\n"
-	res := map[string]string{}
-	out, err := osaOut(script)
-	if err != nil {
-		return res
-	}
-	for _, line := range strings.Split(out, "\n") {
-		if f := strings.Fields(strings.TrimSpace(line)); len(f) == 2 {
-			res[f[0]] = f[1]
-		}
-	}
-	return res
 }
 
 // paneLinkPairExists reports whether there is something to link RIGHT NOW: a
@@ -240,7 +193,7 @@ func paneLinkPairExists(home string, agent Agent, sessionID, ownUUID string) boo
 	if len(mates) == 0 {
 		return false
 	}
-	wins := paneWindows(append([]string{ownUUID}, mates...))
+	wins := terminal.PaneWindows(append([]string{ownUUID}, mates...))
 	own := wins[ownUUID]
 	if own == "" {
 		return false
@@ -259,35 +212,6 @@ type paneLinkEvent struct {
 	err  error // non-nil: the child exited, uuid is empty
 }
 
-// startPaneLinkChild runs the watcher and streams focused session ids.
-func startPaneLinkChild(python, script string) (*exec.Cmd, <-chan paneLinkEvent, error) {
-	cmd := exec.Command(python, script)
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, nil, err
-	}
-	cmd.Stderr = os.Stderr
-	if err := cmd.Start(); err != nil {
-		return nil, nil, err
-	}
-	ch := make(chan paneLinkEvent, 8)
-	go func() {
-		sc := bufio.NewScanner(stdout)
-		for sc.Scan() {
-			if line := strings.TrimSpace(sc.Text()); line != "" {
-				ch <- paneLinkEvent{uuid: line}
-			}
-		}
-		err := cmd.Wait()
-		if err == nil {
-			err = io.EOF
-		}
-		ch <- paneLinkEvent{err: err}
-		close(ch)
-	}()
-	return cmd, ch, nil
-}
-
 // runPaneLinkDaemon is `entire-tail link start`: follow focus, switch the
 // partner's tab, exit when no tail is left.
 func runPaneLinkDaemon(home string, out io.Writer) error {
@@ -304,14 +228,9 @@ func runPaneLinkDaemon(home string, out io.Writer) error {
 	}
 	defer releasePaneLinkLock(home)
 
-	python := paneLinkVenvPython(home)
-	if !isFile(python) {
-		return fmt.Errorf("no watcher venv at %s — run `entire-tail link install`", paneLinkVenvDir(home))
-	}
-	// Rewrite the script every start so a binary upgrade ships its own version
-	// rather than leaving whatever an older install left on disk.
-	if err := os.WriteFile(paneLinkScriptPath(home), []byte(paneLinkPy), 0o700); err != nil {
-		return fmt.Errorf("cannot write watcher script: %w", err)
+	startWatch, python, err := terminal.WatchFocus(home)
+	if err != nil {
+		return err
 	}
 	st := paneLinkState{Pid: os.Getpid(), Python: python, Started: time.Now().Format(time.RFC3339)}
 	if err := writeJSONAtomic(paneLinkStatePath(home), st); err != nil {
@@ -339,7 +258,7 @@ func runPaneLinkDaemon(home string, out io.Writer) error {
 			// every attempt re-prompts them.
 			time.Sleep(time.Duration(restarts) * 2 * time.Second)
 		}
-		cmd, events, err := startPaneLinkChild(python, paneLinkScriptPath(home))
+		events, stopWatch, err := startWatch()
 		if err != nil {
 			return fmt.Errorf("cannot start watcher: %w", err)
 		}
@@ -349,7 +268,7 @@ func runPaneLinkDaemon(home string, out io.Writer) error {
 		for alive {
 			select {
 			case <-stop:
-				_ = cmd.Process.Kill()
+				stopWatch()
 				logf("shutting down")
 				return nil
 
@@ -385,7 +304,7 @@ func runPaneLinkDaemon(home string, out io.Writer) error {
 				if len(partners) == 0 {
 					continue
 				}
-				if err := paneLinkRun(linkScript(ev.uuid, partners)); err != nil {
+				if err := terminal.ShowPartners(ev.uuid, partners); err != nil {
 					logf("switch failed: %v", err)
 				}
 
@@ -395,7 +314,7 @@ func runPaneLinkDaemon(home string, out io.Writer) error {
 					continue
 				}
 				if time.Since(idleSince) > paneLinkIdleExit {
-					_ = cmd.Process.Kill()
+					stopWatch()
 					logf("no tails for %s — exiting", paneLinkIdleExit)
 					return nil
 				}
@@ -414,11 +333,8 @@ func ensurePaneLinkDaemon(home string) {
 	if st, ok := readPaneLinkState(home); ok && paneLinkRunning(st) {
 		return
 	}
-	if !isFile(paneLinkVenvPython(home)) {
-		return // never set up, or the venv was removed — `link install` fixes it
-	}
-	if !itermAPIEnabled() {
-		return // the child could only fail to connect, three times, per tail start
+	if !terminal.FocusWatchReady(home) {
+		return
 	}
 	log, err := os.OpenFile(paneLinkLogPath(home), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
@@ -453,33 +369,6 @@ func paneLinkPythonCandidates() []string {
 		c = append(c, p)
 	}
 	return c
-}
-
-// itermAPIEnabled reports whether iTerm2's Python API is switched on. It is OFF
-// by default and there is no way around it: with it off nothing listens, the
-// watcher's connect is refused, and the feature cannot work at all.
-//
-// Deliberately not flipped for the user. The preference is read by iTerm at
-// launch, so writing it would need iTerm restarted — which would take every
-// session they have running with it. A checkbox they tick costs them two
-// seconds; a restart could cost them an afternoon.
-func itermAPIEnabled() bool {
-	out, err := exec.Command("defaults", "read", "com.googlecode.iterm2", "EnableAPIServer").Output()
-	if err != nil {
-		return false // key absent = the default, which is off
-	}
-	return strings.TrimSpace(string(out)) == "1"
-}
-
-func runPaneLinkPip(python, dir string) error {
-	if out, err := exec.Command(python, "-m", "venv", dir).CombinedOutput(); err != nil {
-		return fmt.Errorf("venv: %v: %s", err, strings.TrimSpace(string(out)))
-	}
-	pip := filepath.Join(dir, "bin", "pip")
-	if out, err := exec.Command(pip, "install", "--quiet", "iterm2").CombinedOutput(); err != nil {
-		return fmt.Errorf("pip install iterm2: %v: %s", err, strings.TrimSpace(string(out)))
-	}
-	return nil
 }
 
 // installPaneLink builds the venv and starts the watcher. It reports what it

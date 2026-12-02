@@ -120,9 +120,9 @@ func TestSendAgyTrailFYIHybrid(t *testing.T) {
 	id := "435011e5-7b1f-4d38-a8c7-e50cb1e58b6a"
 
 	var typed []string
-	prevOsa, prevPane := trailFYIOsa, trailFYIPaneOf
+	prevOsa, prevPane := serveOsa, trailFYIPaneOf
 	t.Cleanup(func() {
-		trailFYIOsa = prevOsa
+		serveOsa = prevOsa
 		trailFYIPaneOf = prevPane
 	})
 	trailFYIPaneOf = func(pid int) string {
@@ -131,7 +131,7 @@ func TestSendAgyTrailFYIHybrid(t *testing.T) {
 		}
 		return ""
 	}
-	trailFYIOsa = func(script string) (string, error) {
+	serveOsa = func(script string) (string, error) {
 		typed = append(typed, script)
 		return "ok", nil
 	}

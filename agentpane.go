@@ -19,7 +19,7 @@ func agentPaneFor(home string, agent Agent, threadID, cur string) string {
 	if !pickerToolsAvailable() {
 		return ""
 	}
-	tab := itermTab(os.Getenv("ITERM_SESSION_ID"))
+	tab := ownTabID(os.Getenv)
 	switch agent {
 	case AgentClaude:
 		sessionOf := claudeSessionOf(home, psCommand)
@@ -60,18 +60,18 @@ func tabAgentPane(ownTab, cur string, procs []claudeProc, sessionOf func(claudeP
 	}
 	var inTab []claudeProc
 	for _, p := range procs {
-		if itermTab(p.itermID) == ownTab {
+		if terminal.TabOf(p.paneRef) == ownTab {
 			inTab = append(inTab, p)
 		}
 	}
 	// One agent in the tab is the answer without asking which session it
 	// writes. For Amp that question costs an lsof per process.
 	if len(inTab) == 1 {
-		return paneUUIDFromSessionID(inTab[0].itermID)
+		return terminal.PaneOf(inTab[0].paneRef)
 	}
 	for _, p := range inTab {
 		if cur != "" && sessionOf(p) == cur {
-			return paneUUIDFromSessionID(p.itermID)
+			return terminal.PaneOf(p.paneRef)
 		}
 	}
 	return ""

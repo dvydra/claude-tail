@@ -9,11 +9,9 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -28,40 +26,8 @@ const (
 
 // Seams: tests must never type into a real pane or open real tabs.
 var (
-	serveOsa    = osaOutput
-	servePaneOf = func(pid int) string { return paneUUIDFromSessionID(psItermID(pid)) }
+	servePaneOf = func(pid int) string { return terminal.PaneOf(psPaneRef(pid)) }
 )
-
-func osaOutput(script string) (string, error) {
-	r := osaExec(script)
-	if r.failed() {
-		return "", fmt.Errorf("osascript: %s", r.errorText())
-	}
-	return strings.TrimSpace(r.Stdout + r.Stderr), nil
-}
-
-// typeScript types keys into the iTerm session pane, then, after a pause,
-// presses Enter when submit is set. The pause matters: text and Enter in one
-// burst can read as a paste, where Enter is a newline instead of a submit.
-func typeScript(pane string, keys []byte, submit bool) string {
-	var b strings.Builder
-	b.WriteString("tell application \"iTerm2\"\n")
-	b.WriteString("\trepeat with w in windows\n\t\trepeat with t in tabs of w\n\t\t\trepeat with s in sessions of t\n")
-	b.WriteString("\t\t\t\tif (id of s) is \"" + asEscape(pane) + "\" then\n")
-	if len(keys) > 0 {
-		b.WriteString("\t\t\t\t\ttell s to write text " + asKeysExpr(keys) + " newline NO\n")
-	}
-	if submit {
-		if len(keys) > 0 {
-			b.WriteString("\t\t\t\t\tdelay 0.2\n")
-		}
-		b.WriteString("\t\t\t\t\ttell s to write text (character id 13) newline NO\n")
-	}
-	b.WriteString("\t\t\t\t\treturn \"ok\"\n")
-	b.WriteString("\t\t\t\tend if\n\t\t\tend repeat\n\t\tend repeat\n\tend repeat\n")
-	b.WriteString("\treturn \"gone\"\nend tell\n")
-	return b.String()
-}
 
 // messageKeys is what typing text into Claude's prompt takes. Control bytes
 // other than newline and tab are dropped, so a message can't smuggle in an
@@ -81,51 +47,26 @@ func messageKeys(text string) []byte {
 	return []byte(s)
 }
 
-// phoneTabScript opens a 3-pane workspace (agent | tail, shell under the
-// agent) as a new tab of the phone window, creating that window when it is
-// gone. It returns the window's id so the next launch finds it again.
-func phoneTabScript(sh string, windowID int, agent, tail, shell string) string {
-	cmd := func(s string) string { return asEscape(paneCommand(sh, s)) }
-	var b strings.Builder
-	b.WriteString("tell application \"iTerm2\"\n\tset w to missing value\n")
-	if windowID > 0 {
-		b.WriteString("\ttry\n\t\tset w to window id " + strconv.Itoa(windowID) + "\n\tend try\n")
-	}
-	b.WriteString("\tif w is missing value then\n")
-	b.WriteString("\t\tset w to (create window with default profile command \"" + cmd(agent) + "\")\n")
-	b.WriteString("\t\tset nt to current tab of w\n")
-	b.WriteString("\telse\n")
-	b.WriteString("\t\ttell w to set nt to (create tab with default profile command \"" + cmd(agent) + "\")\n")
-	b.WriteString("\tend if\n")
-	b.WriteString("\ttell current session of nt\n")
-	b.WriteString("\t\tsplit vertically with default profile command \"" + cmd(tail) + "\"\n")
-	b.WriteString("\t\tsplit horizontally with default profile command \"" + cmd(shell) + "\"\n")
-	b.WriteString("\tend tell\n")
-	b.WriteString("\treturn id of w\nend tell\n")
-	return b.String()
-}
-
 func phoneWindowPath(home string) string { return serveDir(home) + "/phone-window" }
 
-func readPhoneWindow(home string) int {
+func readPhoneWindow(home string) string {
 	b, err := os.ReadFile(phoneWindowPath(home))
 	if err != nil {
-		return 0
+		return ""
 	}
-	n, _ := strconv.Atoi(strings.TrimSpace(string(b)))
-	return n
+	return strings.TrimSpace(string(b))
 }
 
 // openPhoneTab runs the launch and remembers the window it landed in.
 func (s *server) openPhoneTab(w workspaceLaunch) error {
 	s.launchMu.Lock()
 	defer s.launchMu.Unlock()
-	out, err := serveOsa(phoneTabScript(paneShell(), readPhoneWindow(s.home), w.Agent, w.Tail, w.Shell))
+	id, err := terminal.OpenTabInWindow(readPhoneWindow(s.home), restoreTab{Agent: w.Agent, Tail: w.Tail, Shell: w.Shell})
 	if err != nil {
 		return err
 	}
-	if id, err := strconv.Atoi(out); err == nil && id > 0 {
-		_ = atomicWrite(phoneWindowPath(s.home), []byte(strconv.Itoa(id)+"\n"))
+	if id != "" {
+		_ = atomicWrite(phoneWindowPath(s.home), []byte(id+"\n"))
 	}
 	return nil
 }
@@ -179,11 +120,11 @@ func (s *server) typeInto(id string, keys []byte, submit bool) error {
 	if err != nil {
 		return err
 	}
-	out, err := serveOsa(typeScript(pane, keys, submit))
+	ok, err := terminal.Type(pane, keys, submit)
 	if err != nil {
 		return err
 	}
-	if out != "ok" {
+	if !ok {
 		return httpError{http.StatusConflict, "that session's pane has closed"}
 	}
 	return nil
@@ -286,7 +227,7 @@ func (s *server) newSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Agent == string(AgentAgy) {
-		ws := agyWorkspaceScript(body.Folder, "", s.self(), paneBin("agy"), false)
+		ws := agyWorkspaceLaunch(body.Folder, "", s.self(), paneBin("agy"), false)
 		if err := s.openPhoneTab(ws); err != nil {
 			fail(w, err)
 			return
@@ -306,7 +247,7 @@ func (s *server) newSession(w http.ResponseWriter, r *http.Request) {
 	}
 	id := s.newID()
 	bin := s.claudeBin()
-	ws := newWorkspaceScript(body.Folder, s.self(), id, bin, accountEnvPrefix(prof), tapEnvPrefix(tapBaseURL(s.home)), false, strings.TrimSpace(body.Prompt))
+	ws := newWorkspaceLaunch(body.Folder, s.self(), id, bin, accountEnvPrefix(prof), tapEnvPrefix(tapBaseURL(s.home)), false, strings.TrimSpace(body.Prompt))
 	if err := s.openPhoneTab(ws); err != nil {
 		fail(w, err)
 		return
@@ -350,9 +291,9 @@ func (s *server) resume(w http.ResponseWriter, r *http.Request) {
 	}
 	var ws workspaceLaunch
 	if isAgy {
-		ws = agyWorkspaceScript(cwd, id, s.self(), paneBin("agy"), false)
+		ws = agyWorkspaceLaunch(cwd, id, s.self(), paneBin("agy"), false)
 	} else {
-		ws = workspaceScript(cwd, id, s.self(), s.claudeBin(), acct, tap)
+		ws = resumeWorkspaceLaunch(cwd, id, s.self(), s.claudeBin(), acct, tap)
 	}
 	if err := s.openPhoneTab(ws); err != nil {
 		s.releaseResume(id)
@@ -427,7 +368,7 @@ func (s *server) openThread(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	bin := s.claudeBin()
-	ws := newWorkspaceScript(cwd, s.self(), id, bin, acct, tap, false, threadReassessPrompt(*t))
+	ws := newWorkspaceLaunch(cwd, s.self(), id, bin, acct, tap, false, threadReassessPrompt(*t))
 	if err := s.openPhoneTab(ws); err != nil {
 		fail(w, err)
 		return

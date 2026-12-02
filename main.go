@@ -157,7 +157,7 @@ func run(cfg Config) {
 	// The mode is picked from where we were started. A bare run in a pane beside
 	// a claude in this iTerm tab opens --live with the cursor on that claude's
 	// session; anything else gets the tree, whose ⏎ lays out the workspace when
-	// this tab has no split (itermSinglePane) and tails in place when it does.
+	// this tab has no split (terminal.SinglePane) and tails in place when it does.
 	var paneClaudes []int
 	if bareStart(cfg, agentStr) && ttyUsable() {
 		paneClaudes = paneAgentPIDs(os.Getenv)
@@ -317,7 +317,7 @@ func run(cfg Config) {
 		if shouldOfferPaneLink(paneLinkOfferInputs{
 			isTTY:       true,
 			isSupported: true,
-			hasPair:     paneLinkPairExists(home, agent, sessionIDFromPath(session), ownPaneUUID(os.Getenv)),
+			hasPair:     paneLinkPairExists(home, agent, sessionIDFromPath(session), ownPaneID(os.Getenv)),
 		}) {
 			offerPaneLink(home, bufio.NewReader(os.Stdin), os.Stderr)
 		}
@@ -893,7 +893,7 @@ func tailSession(cfg Config, agent Agent, session, home, pwd string, scanner *co
 	defer ticker.Stop()
 	// Save the iTerm layout while we run, so `entire-tail restore` can rebuild
 	// these tabs after a reboot (layoutsnap.go). One process writes per 30s.
-	if itermAvailable() {
+	if terminal.Available() {
 		defer startLayoutSaver(home)()
 	}
 	idle := 0 // consecutive ticks the current Claude file hasn't grown
@@ -925,7 +925,7 @@ func tailSession(cfg Config, agent Agent, session, home, pwd string, scanner *co
 	// user said yes; otherwise nothing is written and no daemon is spawned.
 	linkUUID, linkFollow := "", ""
 	if (agent == AgentClaude || agent == AgentAmp || agent == AgentAgy) && !cfg.NoPaneLink && paneLinkEnabled(home) {
-		if linkUUID = ownPaneUUID(os.Getenv); linkUUID != "" {
+		if linkUUID = ownPaneID(os.Getenv); linkUUID != "" {
 			linkFollow = sessionIDFromPath(cur)
 			_ = writePaneEntry(home, linkUUID, paneEntry{Follow: linkFollow, Agent: agent, Pid: os.Getpid()})
 			ensurePaneLinkDaemon(home)

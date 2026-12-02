@@ -38,9 +38,9 @@ func TestParseTabColors(t *testing.T) {
 
 func TestTabColorsRefreshInBackground(t *testing.T) {
 	var calls atomic.Int32
-	tc := tabColors{run: func() (string, error) {
+	tc := tabColors{run: func() (map[string]string, error) {
 		calls.Add(1)
-		return "P1\t0\t0\t255\nP3\t255\t0\t0\n", nil
+		return parseTabColors("P1\t0\t0\t255\nP3\t255\t0\t0\n"), nil
 	}}
 	panes := atomic.Int32{}
 	pane := func(pid int) string { panes.Add(1); return map[int]string{10: "P1", 11: "P2"}[pid] }

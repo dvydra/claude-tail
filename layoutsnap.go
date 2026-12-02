@@ -21,8 +21,7 @@ import (
 const layoutEvery = 30 * time.Second
 
 var (
-	layoutOsa = osaOut
-	layoutPS  = func() (string, error) {
+	layoutPS = func() (string, error) {
 		b, err := exec.Command("ps", "-A", "-o", "pid=,tty=,comm=").Output()
 		return string(b), err
 	}
@@ -69,11 +68,10 @@ func saveLayoutSnapshot(home string, now time.Time) (bool, error) {
 	if fi, err := os.Stat(path); err == nil && now.Sub(fi.ModTime()) < layoutEvery {
 		return false, nil
 	}
-	out, err := layoutOsa(layoutListScript())
+	panes, err := terminal.ListPanes()
 	if err != nil {
 		return false, err
 	}
-	panes := parseItermPanes(out)
 	if len(panes) == 0 {
 		return false, nil
 	}

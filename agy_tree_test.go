@@ -171,7 +171,7 @@ func TestFindSessionAgyTreeFallbackAndWaitNew(t *testing.T) {
 
 func TestAgyWorkspaceScriptsAndResume(t *testing.T) {
 	id := "66666666-6666-6666-6666-666666666666"
-	fresh := agyWorkspaceScript("/tmp/repo", "", "/usr/local/bin/entire-tail", "/Users/u/.local/bin/agy", true)
+	fresh := agyWorkspaceLaunch("/tmp/repo", "", "/usr/local/bin/entire-tail", "/Users/u/.local/bin/agy", true)
 	if strings.Contains(fresh.Agent, "--model") {
 		t.Errorf("fresh agy launch must respect settings.json (no --model): %s", fresh.Agent)
 	}
@@ -179,7 +179,7 @@ func TestAgyWorkspaceScriptsAndResume(t *testing.T) {
 		t.Errorf("fresh agy tail command wrong: %s", fresh.Tail)
 	}
 
-	res := agyWorkspaceScript("/tmp/repo", id, "/usr/local/bin/entire-tail", "/Users/u/.local/bin/agy", true)
+	res := agyWorkspaceLaunch("/tmp/repo", id, "/usr/local/bin/entire-tail", "/Users/u/.local/bin/agy", true)
 	if !strings.Contains(res.Agent, "--conversation '"+id+"'") && !strings.Contains(res.Agent, "--conversation "+id) {
 		t.Errorf("resume agy agent command wrong: %s", res.Agent)
 	}
@@ -222,7 +222,7 @@ func TestAgyProcParsersAndLiveSessions(t *testing.T) {
 	writeAgyMeta(t, home, map[string]any{
 		idLock: map[string]any{"summary": map[string]any{"ID": idLock, "Title": "Live Agy", "WorkspaceURIs": []string{"file://" + home}}},
 	})
-	stubAgyProcs(t, []agyProc{{PID: 17028, ItermID: "w0t1p0:UUID-1", SessionID: idLock, Cwd: home}})
+	stubAgyProcs(t, []agyProc{{PID: 17028, PaneRef: "w0t1p0:UUID-1", SessionID: idLock, Cwd: home}})
 
 	live := collectLiveAgySessions(home)
 	if len(live) != 1 || live[0].Agent != AgentAgy || live[0].Status != "busy" || live[0].Name != "Live Agy" {

@@ -50,14 +50,14 @@ const (
 // the project dir. The tree is meant to open instantly, so nothing here is
 // allowed to sample activity over time the way adopt.go may.
 func nearbySessions(home string, getenv func(string) string) map[string]paneProximity {
-	tab := itermTab(getenv("ITERM_SESSION_ID"))
+	tab := ownTabID(getenv)
 	if tab == "" || !pickerToolsAvailable() {
 		return nil
 	}
 	out := map[string]paneProximity{}
 	sessionOf := claudeSessionOf(home, psCommand)
 	for _, p := range claudeProcs() {
-		prox := proximityOf(p.itermID, tab)
+		prox := proximityOf(p.paneRef, tab)
 		if prox == paneFar {
 			continue
 		}
@@ -70,7 +70,7 @@ func nearbySessions(home string, getenv func(string) string) map[string]paneProx
 		}
 	}
 	for _, p := range ampProcs() {
-		prox := proximityOf(p.itermID, tab)
+		prox := proximityOf(p.paneRef, tab)
 		if prox == paneFar {
 			continue
 		}
@@ -83,7 +83,7 @@ func nearbySessions(home string, getenv func(string) string) map[string]paneProx
 		}
 	}
 	for _, p := range agyRunningProcs(home) {
-		prox := proximityOf(p.ItermID, tab)
+		prox := proximityOf(p.PaneRef, tab)
 		if prox == paneFar || p.SessionID == "" {
 			continue
 		}
@@ -97,7 +97,7 @@ func nearbySessions(home string, getenv func(string) string) map[string]paneProx
 // proximityOf places one claude's ITERM_SESSION_ID relative to ours: in our
 // tab, or not. Another tab of the same window is deliberately "not".
 func proximityOf(id, ownTab string) paneProximity {
-	if ownTab != "" && itermTab(id) == ownTab {
+	if ownTab != "" && terminal.TabOf(id) == ownTab {
 		return paneTab
 	}
 	return paneFar

@@ -29,7 +29,6 @@ const trailFYIDedupWindow = 10 * time.Minute
 
 // Seams for agy idle-pane delivery: tests must never type into a real pane.
 var (
-	trailFYIOsa    = osaOutput
 	trailFYIPaneOf = func(pid int) string { return servePaneOf(pid) }
 )
 
@@ -130,7 +129,7 @@ func enqueueAgyTrailFYI(home, sessionID, text string) error {
 func sendAgyTrailFYI(home string, s liveSession, text string) wtfDeliveryResult {
 	if !s.Busy() && s.PID > 0 {
 		if pane := trailFYIPaneOf(s.PID); pane != "" {
-			if out, err := trailFYIOsa(typeScript(pane, messageKeys(text), true)); err == nil && out == "ok" {
+			if ok, err := terminal.Type(pane, messageKeys(text), true); err == nil && ok {
 				return wtfDeliveryResult{State: "sent"}
 			}
 		}

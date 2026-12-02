@@ -92,7 +92,7 @@ func planSweep(ts []thread, live []liveSession, root, self, bin, tap, id string)
 	if len(picks) == 0 {
 		return restoreTab{}, skipped, false
 	}
-	w := newWorkspaceScript(root, self, id, bin, "", tap, false, threadSweepPrompt(picks))
+	w := newWorkspaceLaunch(root, self, id, bin, "", tap, false, threadSweepPrompt(picks))
 	return restoreTab{Label: "sweep", Agent: w.Agent, Tail: w.Tail, Shell: w.Shell}, skipped, true
 }
 
@@ -101,7 +101,7 @@ func planSweep(ts []thread, live []liveSession, root, self, bin, tap, id string)
 // session runs as the default account: the vault is shared, and a sweep
 // belongs to no one thread's account.
 func sweepParkedThreads(cfg Config, home, root string, ui threadsUI, slugs []string) string {
-	if !itermAvailable() {
+	if !terminal.Available() {
 		return "the sweep needs iTerm"
 	}
 	want := map[string]bool{}
@@ -127,7 +127,7 @@ func sweepParkedThreads(cfg Config, home, root string, ui threadsUI, slugs []str
 // sweepWith opens tab as a new tab of the current window. It returns the note
 // for the footer.
 func sweepWith(tab restoreTab, n int, skipped []string) string {
-	if err := threadsOsa(openAllScript(paneShell(), []restoreTab{tab})); err != nil {
+	if err := terminal.OpenTabs([]restoreTab{tab}, false); err != nil {
 		return "could not open the tab: " + err.Error()
 	}
 	note := "sweeping " + plural(n, "parked thread") + " in a new tab"
