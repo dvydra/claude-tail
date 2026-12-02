@@ -78,6 +78,38 @@ func liveWait(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
+// liveExitWindows types `exit` into every pane of ids, so each window closes by
+// itself. CloseWindows would go through iTerm's "Prompt before closing" dialog;
+// it only runs for a window still open after that.
+func liveExitWindows(t *testing.T, ids []int) {
+	t.Helper()
+	want := map[int]bool{}
+	for _, id := range ids {
+		want[id] = true
+	}
+	for id, panes := range liveWindows(t) {
+		if want[id] {
+			for _, p := range panes {
+				_, _ = terminal.Type(p.UUID, []byte("exit"), true)
+			}
+		}
+	}
+	var left []int
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(250 * time.Millisecond) {
+		left = nil
+		for id := range liveWindows(t) {
+			if want[id] {
+				left = append(left, id)
+			}
+		}
+		if len(left) == 0 {
+			return
+		}
+	}
+	t.Errorf("windows still open after exit: %v; closing them", left)
+	_ = terminal.CloseWindows(left)
+}
+
 func liveTabCount(panes []termPane) int {
 	tabs := map[int]bool{}
 	for _, p := range panes {
@@ -135,9 +167,7 @@ func TestLiveScratchWindow(t *testing.T) {
 	var opened []int
 	t.Cleanup(func() {
 		if len(opened) > 0 {
-			if err := terminal.CloseWindows(opened); err != nil {
-				t.Errorf("CloseWindows: %v", err)
-			}
+			liveExitWindows(t, opened)
 		}
 	})
 	// RestoreWindow: one plain tab, one workspace tab.
